@@ -12,9 +12,9 @@ struct MockTranslationEngine: TranslationEngine {
         let translatedText: String
         switch request.direction {
         case .englishToChinese:
-            translatedText = "[Mock 中文翻译] \(sanitized)"
+            translatedText = request.options.mode == .quick ? "中文翻译: \(sanitized)" : "[Mock 中文翻译] \(sanitized)"
         case .chineseToEnglish:
-            translatedText = "[Mock English Translation] \(sanitized)"
+            translatedText = request.options.mode == .quick ? "English translation: \(sanitized)" : "[Mock English Translation] \(sanitized)"
         }
 
         return TranslationResult(
@@ -22,7 +22,8 @@ struct MockTranslationEngine: TranslationEngine {
             translatedText: translatedText,
             detectedSourceLanguage: request.direction.sourceLanguageCode,
             targetLanguage: request.direction.targetLanguageCode,
-            sourceType: request.sourceType
+            sourceType: request.sourceType,
+            rawOutput: translatedText
         )
     }
 }
