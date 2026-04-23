@@ -6,11 +6,10 @@ settings:
   base:
     SWIFT_VERSION: 5.10
     MACOSX_DEPLOYMENT_TARGET: 14.0
-    PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.menubar-translator
-    PRODUCT_NAME: MenubarTranslator
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: 0.1.0
     GENERATE_INFOPLIST_FILE: NO
+    ENABLE_TESTABILITY: YES
 targets:
   MenubarTranslator:
     type: application
@@ -22,3 +21,19 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: app/Resources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.menubar-translator
+        PRODUCT_NAME: MenubarTranslator
+  NibTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: app/Tests
+    dependencies:
+      - target: MenubarTranslator
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.menubar-translator.NibTests
+        PRODUCT_NAME: NibTests
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MenubarTranslator.app/Contents/MacOS/MenubarTranslator"
+        GENERATE_INFOPLIST_FILE: YES
