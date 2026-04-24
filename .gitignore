@@ -2,15 +2,23 @@
 .DS_Store
 DerivedData/
 .build/
+build/
 .swiftpm/
 Packages/
 xcuserdata/
 *.xcuserstate
 *.xcworkspace
 
-# XcodeGen output
-*.xcodeproj/project.xcworkspace/
-*.xcodeproj/xcuserdata/
+# XcodeGen output (entire generated project)
+*.xcodeproj/
+
+# oh-my-claudecode session artifacts
+.omc/
+
+# llama.cpp experiment (unused in V1; revisit in Phase 2+)
+third_party/
+scripts/
+docs/llama-cpp-submodule-setup.md
 
 # Local model artifacts
 models/
