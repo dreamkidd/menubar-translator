@@ -8,6 +8,9 @@ final class AppModel: ObservableObject {
     @Published var latestResult: TranslationResult?
     @Published var lastErrorMessage: String?
     @Published var isTranslating: Bool = false
+    @Published private(set) var currentMode: TranslationMode = .quick
+    @Published var quickTemperature: Double = TranslationOptions.quickDefault.temperature
+    @Published var quickMaxOutputTokens: Int = TranslationOptions.quickDefault.maxOutputTokens
 
     let translationEngine: TranslationEngine
     let clipboardTextSource: ClipboardTextSource
@@ -17,18 +20,20 @@ final class AppModel: ObservableObject {
     private let floatingPanelController = FloatingPanelController()
 
     init(
-        translationEngine: TranslationEngine = MockTranslationEngine(),
+        translationEngine: TranslationEngine? = nil,
         clipboardTextSource: ClipboardTextSource = ClipboardTextSource(),
-        modelManager: ModelManager = ModelManager()
+        modelManager: ModelManager? = nil
     ) {
         let hotkeyManager = HotkeyManager()
+        let resolvedTranslationEngine = translationEngine ?? MockTranslationEngine()
+        let resolvedModelManager = modelManager ?? ModelManager()
 
-        self.translationEngine = translationEngine
+        self.translationEngine = resolvedTranslationEngine
         self.clipboardTextSource = clipboardTextSource
-        self.modelManager = modelManager
+        self.modelManager = resolvedModelManager
         self.triggerCoordinator = TranslationTriggerCoordinator(
             clipboardTextSource: clipboardTextSource,
-            translationEngine: translationEngine
+            translationEngine: resolvedTranslationEngine
         )
         self.hotkeyManager = hotkeyManager
 
@@ -50,7 +55,8 @@ final class AppModel: ObservableObject {
         let request = TranslationRequest(
             text: text,
             direction: currentDirection,
-            sourceType: .manualInput
+            sourceType: .manualInput,
+            options: quickOptions()
         )
 
         runTranslation(request: request, presentInFloatingPanel: false)
@@ -77,7 +83,10 @@ final class AppModel: ObservableObject {
             defer { isTranslating = false }
 
             do {
-                let result = try await triggerCoordinator.translateFromClipboard(direction: currentDirection)
+                let result = try await triggerCoordinator.translateFromClipboard(
+                    direction: currentDirection,
+                    options: quickOptions()
+                )
                 latestResult = result
 
                 if showFloatingPanelOnSuccess {
@@ -118,5 +127,14 @@ final class AppModel: ObservableObject {
                 lastErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
+    }
+
+    private func quickOptions() -> TranslationOptions {
+        TranslationOptions(
+            mode: .quick,
+            temperature: quickTemperature,
+            maxOutputTokens: quickMaxOutputTokens,
+            allowExplanation: false
+        )
     }
 }
