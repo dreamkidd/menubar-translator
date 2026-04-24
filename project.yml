@@ -9,7 +9,6 @@ settings:
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: 0.1.0
     GENERATE_INFOPLIST_FILE: NO
-    ENABLE_TESTABILITY: YES
 targets:
   MenubarTranslator:
     type: application
@@ -23,6 +22,9 @@ targets:
         INFOPLIST_FILE: app/Resources/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.menubar-translator
         PRODUCT_NAME: MenubarTranslator
+      configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
   NibTests:
     type: bundle.unit-test
     platform: macOS
