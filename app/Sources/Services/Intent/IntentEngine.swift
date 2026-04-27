@@ -34,9 +34,10 @@ final class DefaultIntentEngine: IntentEngine {
 
         let prompt = try handler.buildPrompt(for: sanitizedRequest)
 
-        let start = Date()
+        let clock = ContinuousClock()
+        let start = clock.now
         let raw = try await backend.infer(prompt)
-        let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+        let latencyMs = Int((clock.now - start) / .milliseconds(1))
 
         let output = try handler.postprocess(raw.output, for: sanitizedRequest)
 

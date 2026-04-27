@@ -68,8 +68,15 @@ struct OllamaBackend: InferenceBackend {
         }
 
         guard (200..<300).contains(http.statusCode) else {
-            let message = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
-            throw InferenceError.failed("Ollama error (\(http.statusCode)): \(message)")
+            let body = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
+            switch http.statusCode {
+            case 404:
+                throw InferenceError.failed("Ollama: model '\(configuration.modelName)' not found. Run `ollama pull \(configuration.modelName)`.")
+            case 500..<600:
+                throw InferenceError.backendUnavailable
+            default:
+                throw InferenceError.failed("Ollama error (\(http.statusCode)): \(body)")
+            }
         }
 
         let decoded: ChatResponseBody
