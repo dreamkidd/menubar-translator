@@ -1,17 +1,5 @@
 import Foundation
 
-struct OllamaConfiguration: Sendable {
-    let baseURL: URL
-    let modelName: String
-    let requestTimeout: TimeInterval
-
-    init(baseURL: URL, modelName: String, requestTimeout: TimeInterval = 120) {
-        self.baseURL = baseURL
-        self.modelName = modelName
-        self.requestTimeout = requestTimeout
-    }
-}
-
 struct OllamaTranslationEngine: TranslationEngine {
     let configuration: OllamaConfiguration
     let session: URLSession
