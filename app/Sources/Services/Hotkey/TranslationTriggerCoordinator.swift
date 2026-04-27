@@ -2,19 +2,21 @@ import Foundation
 
 struct TranslationTriggerCoordinator {
     let clipboardTextSource: ClipboardTextSource
-    let translationEngine: TranslationEngine
+    let intentEngine: any IntentEngine
 
     func translateFromClipboard(
         direction: LanguageDirection,
-        options: TranslationOptions
-    ) async throws -> TranslationResult {
+        mode: TranslationMode
+    ) async throws -> IntentResult {
         let text = try clipboardTextSource.readSanitizedText()
-        let request = TranslationRequest(
+        let request = IntentRequest(
+            intent: .translate,
             text: text,
-            direction: direction,
-            sourceType: .clipboard,
-            options: options
+            captureSource: .clipboard,
+            deliveryMode: .copyToClipboard,
+            translateDirection: direction,
+            translateMode: mode
         )
-        return try await translationEngine.translate(request)
+        return try await intentEngine.execute(request)
     }
 }

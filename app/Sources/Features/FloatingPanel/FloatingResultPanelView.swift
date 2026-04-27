@@ -47,7 +47,7 @@ struct FloatingResultPanelView: View {
                     Text("Source")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(result.sourceText)
+                    Text(result.input)
                         .font(.body)
                         .textSelection(.enabled)
                 }
@@ -58,7 +58,7 @@ struct FloatingResultPanelView: View {
                     Text("Result")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(result.translatedText)
+                    Text(result.output)
                         .font(.body)
                         .textSelection(.enabled)
                 }

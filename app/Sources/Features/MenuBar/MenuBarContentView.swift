@@ -69,7 +69,7 @@ struct MenuBarContentView: View {
                 Text("Translation")
                     .font(.subheadline.weight(.semibold))
 
-                Text(result.translatedText)
+                Text(result.output)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)

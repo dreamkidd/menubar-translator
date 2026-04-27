@@ -5,9 +5,9 @@ import SwiftUI
 final class FloatingPanelController {
     private var panel: NSPanel?
 
-    func show(result: TranslationResult) {
+    func show(result: IntentResult) {
         let content = FloatingPanelContent.translation(result)
-        showPanel(content: content, copyText: result.translatedText)
+        showPanel(content: content, copyText: result.output)
     }
 
     func showMessage(title: String, body: String) {

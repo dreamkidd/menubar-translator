@@ -1,6 +1,6 @@
 import Foundation
 
 enum FloatingPanelContent {
-    case translation(TranslationResult)
+    case translation(IntentResult)
     case message(title: String, body: String)
 }

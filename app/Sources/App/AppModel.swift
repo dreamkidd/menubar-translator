@@ -5,14 +5,14 @@ import SwiftUI
 final class AppModel: ObservableObject {
     @Published var manualInput: String = ""
     @Published var currentDirection: LanguageDirection = .englishToChinese
-    @Published var latestResult: TranslationResult?
+    @Published var latestResult: IntentResult?
     @Published var lastErrorMessage: String?
     @Published var isTranslating: Bool = false
     @Published private(set) var currentMode: TranslationMode = .quick
     @Published var quickTemperature: Double = TranslationOptions.quickDefault.temperature
     @Published var quickMaxOutputTokens: Int = TranslationOptions.quickDefault.maxOutputTokens
 
-    let translationEngine: TranslationEngine
+    let intentEngine: any IntentEngine
     let clipboardTextSource: ClipboardTextSource
     let modelManager: ModelManager
     private let triggerCoordinator: TranslationTriggerCoordinator
@@ -20,20 +20,27 @@ final class AppModel: ObservableObject {
     private let floatingPanelController = FloatingPanelController()
 
     init(
-        translationEngine: TranslationEngine? = nil,
+        intentEngine: (any IntentEngine)? = nil,
         clipboardTextSource: ClipboardTextSource = ClipboardTextSource(),
         modelManager: ModelManager? = nil
     ) {
         let hotkeyManager = HotkeyManager()
-        let resolvedTranslationEngine = translationEngine ?? MockTranslationEngine()
         let resolvedModelManager = modelManager ?? ModelManager()
+        let resolvedIntentEngine: any IntentEngine
+        if let intentEngine {
+            resolvedIntentEngine = intentEngine
+        } else {
+            let backend = BackendFactory.makeDefaultBackend(modelManager: resolvedModelManager)
+            let registry = IntentRegistry(handlers: [TranslateHandler()])
+            resolvedIntentEngine = DefaultIntentEngine(backend: backend, registry: registry)
+        }
 
-        self.translationEngine = resolvedTranslationEngine
+        self.intentEngine = resolvedIntentEngine
         self.clipboardTextSource = clipboardTextSource
         self.modelManager = resolvedModelManager
         self.triggerCoordinator = TranslationTriggerCoordinator(
             clipboardTextSource: clipboardTextSource,
-            translationEngine: resolvedTranslationEngine
+            intentEngine: resolvedIntentEngine
         )
         self.hotkeyManager = hotkeyManager
 
@@ -48,18 +55,19 @@ final class AppModel: ObservableObject {
     func translateManualInput() {
         let text = manualInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            lastErrorMessage = TranslationError.emptyInput.localizedDescription
+            lastErrorMessage = IntentError.emptyInput.localizedDescription
             return
         }
 
-        let request = TranslationRequest(
+        let request = IntentRequest(
+            intent: .translate,
             text: text,
-            direction: currentDirection,
-            sourceType: .manualInput,
-            options: quickOptions()
+            captureSource: .manualInput,
+            deliveryMode: .copyToClipboard,
+            translateDirection: currentDirection,
+            translateMode: currentMode
         )
-
-        runTranslation(request: request, presentInFloatingPanel: false)
+        runRequest(request, presentInFloatingPanel: false)
     }
 
     func translateClipboard() {
@@ -67,7 +75,7 @@ final class AppModel: ObservableObject {
     }
 
     func copyLatestTranslation() {
-        guard let translatedText = latestResult?.translatedText else { return }
+        guard let translatedText = latestResult?.output else { return }
         ClipboardWriter.write(text: translatedText)
     }
 
@@ -85,7 +93,7 @@ final class AppModel: ObservableObject {
             do {
                 let result = try await triggerCoordinator.translateFromClipboard(
                     direction: currentDirection,
-                    options: quickOptions()
+                    mode: currentMode
                 )
                 latestResult = result
 
@@ -106,7 +114,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func runTranslation(request: TranslationRequest, presentInFloatingPanel: Bool) {
+    private func runRequest(_ request: IntentRequest, presentInFloatingPanel: Bool) {
         isTranslating = true
         lastErrorMessage = nil
 
@@ -114,12 +122,9 @@ final class AppModel: ObservableObject {
             defer { isTranslating = false }
 
             do {
-                let result = try await translationEngine.translate(request)
+                let result = try await intentEngine.execute(request)
                 latestResult = result
 
-                // The floating panel is intentionally optional here:
-                // menu bar input should stay lightweight, while shortcut-triggered
-                // translation can feel more system-level and ambient.
                 if presentInFloatingPanel {
                     floatingPanelController.show(result: result)
                 }
@@ -127,14 +132,5 @@ final class AppModel: ObservableObject {
                 lastErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
-    }
-
-    private func quickOptions() -> TranslationOptions {
-        TranslationOptions(
-            mode: .quick,
-            temperature: quickTemperature,
-            maxOutputTokens: quickMaxOutputTokens,
-            allowExplanation: false
-        )
     }
 }
