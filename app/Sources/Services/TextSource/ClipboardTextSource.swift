@@ -5,7 +5,7 @@ struct ClipboardTextSource {
     func readSanitizedText(maxLength: Int = 1_500) throws -> String {
         let pasteboard = NSPasteboard.general
         guard let rawText = pasteboard.string(forType: .string) else {
-            throw TranslationError.unavailableTextSource
+            throw IntentError.missingParameters("Clipboard has no text")
         }
 
         let cleaned = rawText
@@ -13,7 +13,7 @@ struct ClipboardTextSource {
             .replacingOccurrences(of: "\r\n", with: "\n")
 
         guard !cleaned.isEmpty else {
-            throw TranslationError.emptyInput
+            throw IntentError.emptyInput
         }
 
         if cleaned.count <= maxLength {
