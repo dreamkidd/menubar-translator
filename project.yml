@@ -15,8 +15,11 @@ targets:
     platform: macOS
     sources:
       - path: app/Sources
-    resources:
-      - path: app/Resources
+    sources:
+      - path: app/Sources
+      - path: app/Resources/IntentPrompts.json
+        type: file
+        buildPhase: resources
     settings:
       base:
         INFOPLIST_FILE: app/Resources/Info.plist

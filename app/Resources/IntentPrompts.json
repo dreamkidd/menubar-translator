@@ -1,0 +1,32 @@
+{
+  "polish": {
+    "system": "You improve text clarity and correctness without changing meaning. Output only the polished text.",
+    "user": "Clean up typos, punctuation, and awkward phrasing in this text. Keep the original language, tone, and roughly the same length. Output only the polished text, no explanations.\n\n{input}",
+    "temperature": 0.15,
+    "maxOutputTokens": 512
+  },
+  "formalize": {
+    "system": "You rewrite text in a more formal register. Output only the rewritten text.",
+    "user": "Rewrite this text in a more formal register suitable for professional email or business writing. Keep the original language and the core meaning. Output only the rewritten text.\n\n{input}",
+    "temperature": 0.2,
+    "maxOutputTokens": 512
+  },
+  "shorter": {
+    "system": "You compress text into a shorter version that keeps the essential meaning. Output only the shortened text.",
+    "user": "Make this text shorter while keeping the core message. Aim for about half the original length. Keep the original language. Output only the shortened text.\n\n{input}",
+    "temperature": 0.2,
+    "maxOutputTokens": 384
+  },
+  "keyPoint": {
+    "system": "You extract the key points from text as a bulleted list. Output only the bullets.",
+    "user": "Extract the key points from this text as a bulleted list (3-5 bullets). Keep the original language. Use '- ' as the bullet marker. Output only the bullets.\n\n{input}",
+    "temperature": 0.15,
+    "maxOutputTokens": 384
+  },
+  "long": {
+    "system": "You expand text with relevant detail and elaboration while keeping the same intent. Output only the expanded text.",
+    "user": "Expand this text with relevant detail and context. Keep the original language and the core intent. Output only the expanded text.\n\n{input}",
+    "temperature": 0.3,
+    "maxOutputTokens": 768
+  }
+}
