@@ -31,7 +31,20 @@ final class AppModel: ObservableObject {
             resolvedIntentEngine = intentEngine
         } else {
             let backend = BackendFactory.makeDefaultBackend(modelManager: resolvedModelManager)
-            let registry = IntentRegistry(handlers: [TranslateHandler()])
+            let library: IntentPromptLibrary
+            do {
+                library = try IntentPromptLibrary.loadBundled()
+            } catch {
+                assertionFailure("Failed to load IntentPrompts.json: \(error)")
+                library = IntentPromptLibrary(templates: [:])
+            }
+            var handlers: [any IntentHandler] = [TranslateHandler()]
+            if let h = try? PolishHandler(library: library) { handlers.append(h) }
+            if let h = try? FormalizeHandler(library: library) { handlers.append(h) }
+            if let h = try? ShorterHandler(library: library) { handlers.append(h) }
+            if let h = try? KeyPointHandler(library: library) { handlers.append(h) }
+            if let h = try? LongHandler(library: library) { handlers.append(h) }
+            let registry = IntentRegistry(handlers: handlers)
             resolvedIntentEngine = DefaultIntentEngine(backend: backend, registry: registry)
         }
 
