@@ -14,6 +14,7 @@ xcuserdata/
 
 # oh-my-claudecode session artifacts
 .omc/
+.worktrees/
 
 # llama.cpp experiment (unused in V1; revisit in Phase 2+)
 third_party/
