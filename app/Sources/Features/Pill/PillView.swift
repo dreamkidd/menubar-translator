@@ -100,7 +100,7 @@ struct PillView: View {
     }
 
     private var shakeOnError: some ViewModifier {
-        EmptyViewModifier()
+        ShakeOnErrorModifier(state: viewModel.state)
     }
 }
 
@@ -129,8 +129,22 @@ private struct PulseIfActive: ViewModifier {
     }
 }
 
-private struct EmptyViewModifier: ViewModifier {
+private struct ShakeOnErrorModifier: ViewModifier {
+    let state: PillState
+    @State private var offset: CGFloat = 0
+
     func body(content: Content) -> some View {
         content
+            .offset(x: offset)
+            .onChange(of: state) { _, newState in
+                if case .error = newState {
+                    Task {
+                        for delta in [CGFloat(-8), 8, -6, 6, -3, 3, 0] {
+                            offset = delta
+                            try? await Task.sleep(nanoseconds: 40_000_000)
+                        }
+                    }
+                }
+            }
     }
 }
