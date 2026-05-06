@@ -98,6 +98,8 @@ final class AppModel: ObservableObject {
     }()
 
     private func handlePillHotkey() {
+        pillController.present()
+
         do {
             let text = try clipboardTextSource.readSanitizedText()
             let request = IntentRequest(
@@ -108,10 +110,11 @@ final class AppModel: ObservableObject {
                 translateDirection: pillViewModel.activeIntent == .translate ? currentDirection : nil,
                 translateMode: pillViewModel.activeIntent == .translate ? currentMode : nil
             )
-            pillController.present()
             pillViewModel.run(request: request)
         } catch {
-            lastErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            lastErrorMessage = message
+            pillViewModel.showError(message)
         }
     }
 

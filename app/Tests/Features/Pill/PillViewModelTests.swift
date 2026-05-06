@@ -79,4 +79,24 @@ final class PillViewModelTests: XCTestCase {
         vm.cycleIntent()
         XCTAssertEqual(vm.activeIntent, .translate)
     }
+
+    func testShowErrorClearsLatestResultAndEntersErrorState() {
+        let vm = makeViewModel()
+        vm.latestResult = IntentResult(
+            intent: .translate,
+            input: "hello",
+            output: "你好",
+            backendIdentifier: "mock",
+            latencyMs: 12
+        )
+
+        vm.showError("Clipboard has no text")
+
+        XCTAssertNil(vm.latestResult)
+        if case .error(let message) = vm.state {
+            XCTAssertEqual(message, "Clipboard has no text")
+        } else {
+            XCTFail("expected error, got \(vm.state)")
+        }
+    }
 }

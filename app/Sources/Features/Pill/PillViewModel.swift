@@ -53,6 +53,12 @@ final class PillViewModel: ObservableObject {
         activeIntent = allowedIntents[nextIndex]
     }
 
+    func showError(_ message: String) {
+        currentTask?.cancel()
+        latestResult = nil
+        state = .error(message)
+    }
+
     func reset() {
         currentTask?.cancel()
         state = .idle
