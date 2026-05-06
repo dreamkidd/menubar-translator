@@ -1,5 +1,5 @@
 import XCTest
-@testable import MenubarTranslator
+@testable import Nib
 
 final class LongHandlerTests: XCTestCase {
     private func makeRequest(text: String) -> IntentRequest {

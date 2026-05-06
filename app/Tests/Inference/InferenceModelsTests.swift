@@ -1,5 +1,5 @@
 import XCTest
-@testable import MenubarTranslator
+@testable import Nib
 
 final class InferenceModelsTests: XCTestCase {
     func testInferencePromptStoresFields() {

@@ -17,7 +17,7 @@ struct MenuBarContentView: View {
 
     private var header: some View {
         HStack {
-            Text("Menubar Translator")
+            Text("Nib")
                 .font(.headline)
 
             Spacer()

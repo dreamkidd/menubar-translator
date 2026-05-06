@@ -6,7 +6,7 @@ Run after Phase 3 tasks complete.
 - Ensure Ollama is running with a supported model (or let MockBackend kick in).
 - Build + launch:
   ```
-  xcodegen generate && xcodebuild -project MenubarTranslator.xcodeproj -scheme MenubarTranslator build && open -a MenubarTranslator
+  xcodegen generate && xcodebuild -project Nib.xcodeproj -scheme Nib build && open -a Nib
   ```
 
 ## Scenarios

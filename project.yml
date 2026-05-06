@@ -1,4 +1,4 @@
-name: MenubarTranslator
+name: Nib
 options:
   minimumXcodeGenVersion: 2.38.0
   createIntermediateGroups: true
@@ -10,7 +10,7 @@ settings:
     MARKETING_VERSION: 0.1.0
     GENERATE_INFOPLIST_FILE: NO
 targets:
-  MenubarTranslator:
+  Nib:
     type: application
     platform: macOS
     sources:
@@ -23,8 +23,8 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: app/Resources/Info.plist
-        PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.menubar-translator
-        PRODUCT_NAME: MenubarTranslator
+        PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.nib
+        PRODUCT_NAME: Nib
       configs:
         Debug:
           ENABLE_TESTABILITY: YES
@@ -34,19 +34,19 @@ targets:
     sources:
       - path: app/Tests
     dependencies:
-      - target: MenubarTranslator
+      - target: Nib
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.menubar-translator.NibTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.dreamkidd.nib.NibTests
         PRODUCT_NAME: NibTests
         BUNDLE_LOADER: "$(TEST_HOST)"
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MenubarTranslator.app/Contents/MacOS/MenubarTranslator"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Nib.app/Contents/MacOS/Nib"
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  MenubarTranslator:
+  Nib:
     build:
       targets:
-        MenubarTranslator: all
+        Nib: all
     test:
       targets:
         - NibTests
@@ -54,7 +54,7 @@ schemes:
     build:
       targets:
         NibTests: all
-        MenubarTranslator: all
+        Nib: all
     test:
       targets:
         - NibTests

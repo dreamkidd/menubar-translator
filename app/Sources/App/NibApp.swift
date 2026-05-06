@@ -1,11 +1,11 @@
 import SwiftUI
 
 @main
-struct MenubarTranslatorApp: App {
+struct NibApp: App {
     @StateObject private var appModel = AppModel()
 
     var body: some Scene {
-        MenuBarExtra("MenubarTranslator", systemImage: "globe") {
+        MenuBarExtra("Nib", systemImage: "globe") {
             MenuBarContentView(appModel: appModel)
                 .frame(width: 360)
         }

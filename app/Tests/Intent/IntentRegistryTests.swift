@@ -1,5 +1,5 @@
 import XCTest
-@testable import MenubarTranslator
+@testable import Nib
 
 private struct TaggedHandler: IntentHandler {
     let intent: Intent

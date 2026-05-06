@@ -1,5 +1,5 @@
 import XCTest
-@testable import MenubarTranslator
+@testable import Nib
 
 private struct StubHandler: IntentHandler {
     let intent: Intent = .polish

@@ -51,7 +51,7 @@ This repository currently uses a lightweight native macOS skeleton plus an `Xcod
 ```bash
 brew install xcodegen
 xcodegen generate
-open MenubarTranslator.xcodeproj
+open Nib.xcodeproj
 ```
 
 ### Current status

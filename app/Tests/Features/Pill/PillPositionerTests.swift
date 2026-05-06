@@ -1,5 +1,5 @@
 import XCTest
-@testable import MenubarTranslator
+@testable import Nib
 
 final class PillPositionerTests: XCTestCase {
     private let pillSize = CGSize(width: 420, height: 56)
