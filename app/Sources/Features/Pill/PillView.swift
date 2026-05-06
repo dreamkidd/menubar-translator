@@ -61,18 +61,22 @@ struct PillView: View {
     private var intentPills: some View {
         HStack(spacing: 4) {
             ForEach(viewModel.allowedIntents) { intent in
-                Text(intent.displayName)
+                Text(intent.compactDisplayName)
                     .font(.system(size: 10))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .background(
                         intent == viewModel.activeIntent
                             ? Color.accentColor.opacity(0.3)
                             : Color.secondary.opacity(0.1)
                     )
                     .clipShape(Capsule())
+                    .help(intent.displayName)
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var keyboardHints: some View {

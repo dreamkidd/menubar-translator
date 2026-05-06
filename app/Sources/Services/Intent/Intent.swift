@@ -20,4 +20,15 @@ enum Intent: String, Codable, CaseIterable, Sendable, Identifiable {
         case .long: return "Longer"
         }
     }
+
+    var compactDisplayName: String {
+        switch self {
+        case .translate: return "Tr"
+        case .polish: return "Po"
+        case .formalize: return "Fo"
+        case .shorter: return "Sh"
+        case .keyPoint: return "KP"
+        case .long: return "Lo"
+        }
+    }
 }

@@ -23,4 +23,13 @@ final class IntentEnumsTests: XCTestCase {
         XCTAssertEqual(IntentDeliveryMode.insertAtCursor.rawValue, "insertAtCursor")
         XCTAssertEqual(IntentDeliveryMode.copyToClipboard.rawValue, "copyToClipboard")
     }
+
+    func testIntentCompactDisplayNamesStayShortAndDistinct() {
+        XCTAssertEqual(Intent.translate.compactDisplayName, "Tr")
+        XCTAssertEqual(Intent.polish.compactDisplayName, "Po")
+        XCTAssertEqual(Intent.formalize.compactDisplayName, "Fo")
+        XCTAssertEqual(Intent.shorter.compactDisplayName, "Sh")
+        XCTAssertEqual(Intent.keyPoint.compactDisplayName, "KP")
+        XCTAssertEqual(Intent.long.compactDisplayName, "Lo")
+    }
 }
