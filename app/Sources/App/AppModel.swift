@@ -57,12 +57,66 @@ final class AppModel: ObservableObject {
         )
         self.hotkeyManager = hotkeyManager
 
-        hotkeyManager.onTrigger = { [weak self] in
-            Task { @MainActor in
-                self?.handleGlobalShortcutTrigger()
+        let translateBinding = HotkeyBinding(
+            id: "translate-clipboard",
+            descriptor: .translateDefault,
+            action: { [weak self] in
+                Task { @MainActor in
+                    self?.handleGlobalShortcutTrigger()
+                }
             }
+        )
+        try? hotkeyManager.register(binding: translateBinding)
+
+        let pillBinding = HotkeyBinding(
+            id: "pill-open",
+            descriptor: .pillDefault,
+            action: { [weak self] in
+                Task { @MainActor in
+                    self?.handlePillHotkey()
+                }
+            }
+        )
+        try? hotkeyManager.register(binding: pillBinding)
+    }
+
+    // MARK: - Pill
+
+    private lazy var pillViewModel: PillViewModel = {
+        PillViewModel(engine: intentEngine, defaultIntent: .translate)
+    }()
+
+    private lazy var pillController: PillController = {
+        let controller = PillController(viewModel: pillViewModel)
+        controller.onInsert = { [weak self] result in
+            self?.insertIntoClipboardAsFallback(result: result)
         }
-        hotkeyManager.registerDefaultHotkey()
+        controller.onCopy = { [weak self] result in
+            self?.insertIntoClipboardAsFallback(result: result)
+        }
+        return controller
+    }()
+
+    private func handlePillHotkey() {
+        do {
+            let text = try clipboardTextSource.readSanitizedText()
+            let request = IntentRequest(
+                intent: pillViewModel.activeIntent,
+                text: text,
+                captureSource: .clipboard,
+                deliveryMode: .copyToClipboard,
+                translateDirection: pillViewModel.activeIntent == .translate ? currentDirection : nil,
+                translateMode: pillViewModel.activeIntent == .translate ? currentMode : nil
+            )
+            pillController.present()
+            pillViewModel.run(request: request)
+        } catch {
+            lastErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func insertIntoClipboardAsFallback(result: IntentResult) {
+        ClipboardWriter.write(text: result.output)
     }
 
     func translateManualInput() {
