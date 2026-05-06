@@ -42,3 +42,19 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MenubarTranslator.app/Contents/MacOS/MenubarTranslator"
         GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MenubarTranslator:
+    build:
+      targets:
+        MenubarTranslator: all
+    test:
+      targets:
+        - NibTests
+  NibTests:
+    build:
+      targets:
+        NibTests: all
+        MenubarTranslator: all
+    test:
+      targets:
+        - NibTests
