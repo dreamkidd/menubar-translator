@@ -3,25 +3,22 @@ import XCTest
 
 final class BackendFactoryTests: XCTestCase {
     @MainActor
-    func testReturnsOllamaBackendWhenModelEnvVarSet() {
+    func testReturnsMLXBackendWithDefaultModelWhenEnvMissing() {
         let manager = ModelManager()
-        let env = [
-            "MENUBAR_TRANSLATOR_OLLAMA_MODEL": "gemma4:e4b",
-            "MENUBAR_TRANSLATOR_OLLAMA_URL": "http://localhost:11434"
-        ]
-        let backend = BackendFactory.makeDefaultBackend(environment: env, modelManager: manager)
-        XCTAssertEqual(backend.identifier, "ollama:gemma4:e4b")
+        let backend = BackendFactory.makeDefaultBackend(environment: [:], modelManager: manager)
+
+        XCTAssertEqual(backend.identifier, "mlx:mlx-community/gemma-4-e2b-it-4bit")
+        XCTAssertEqual(manager.status, .idle)
     }
 
     @MainActor
-    func testReturnsMockBackendWhenNoModelEnvVar() {
+    func testReturnsMLXBackendWithOverrideModel() {
         let manager = ModelManager()
-        let backend = BackendFactory.makeDefaultBackend(environment: [:], modelManager: manager)
-        XCTAssertEqual(backend.identifier, "mock:echo")
-        if case .unavailable = manager.status {
-            // expected
-        } else {
-            XCTFail("expected manager to be marked unavailable")
-        }
+        let backend = BackendFactory.makeDefaultBackend(
+            environment: ["NIB_MLX_MODEL_ID": "mlx-community/gemma-4-e4b-it-4bit"],
+            modelManager: manager
+        )
+
+        XCTAssertEqual(backend.identifier, "mlx:mlx-community/gemma-4-e4b-it-4bit")
     }
 }

@@ -40,8 +40,13 @@ struct SettingsView: View {
             }
 
             Section("Model") {
+                LabeledContent("Backend", value: "MLX")
+                LabeledContent(
+                    "Model ID",
+                    value: MLXConfiguration(environment: ProcessInfo.processInfo.environment).modelID
+                )
                 LabeledContent("Status", value: appModel.modelManager.status.description)
-                Text("Model download and lifecycle management will land after the first usable shell is stable.")
+                Text("Nib downloads the configured MLX model from Hugging Face on first use and reuses the local cache for later requests.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

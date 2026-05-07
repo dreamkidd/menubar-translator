@@ -1,10 +1,10 @@
-# menubar-translator
+# Nib
 
-A native macOS local translator focused on speed and low-friction workflows.
+A native macOS local input assistant focused on low-friction text refinement and translation workflows.
 
 ## Product Direction
 
-The first version is optimized for three interaction modes:
+The current version is optimized for three interaction modes:
 
 - **B. Menu bar resident app**
 - **C. Global shortcut + floating result panel**
@@ -12,11 +12,11 @@ The first version is optimized for three interaction modes:
 
 In one sentence:
 
-> Select to translate, shortcut to trigger, clipboard as fallback.
+> Select text, trigger locally, refine or translate in place.
 
 ## Why this shape
 
-This is not intended to be a heavy window-based translator.
+This is not intended to be a heavy window-based writing app.
 It is meant to feel like a lightweight macOS capability:
 
 - always available
@@ -28,10 +28,10 @@ It is meant to feel like a lightweight macOS capability:
 
 ### Core flows
 
-1. Manual translation from menu bar popover
-2. Global shortcut translation
-3. Clipboard translation fallback
-4. Floating panel result display
+1. Manual input from the menu bar popover
+2. Global shortcut triggering
+3. Clipboard-assisted fallback
+4. Floating result and Pill-style feedback
 
 ### Not in V1
 
@@ -59,7 +59,19 @@ open Nib.xcodeproj
 - native macOS skeleton initialized
 - menu bar / floating panel / translation abstractions scaffolded
 - week-1 MVP issues created in GitHub
-- local inference is still a follow-up spike, not wired yet
+- native MLX inference is the active backend direction
+
+## Local MLX Inference
+
+Nib is migrating to native MLX inference on Apple Silicon.
+
+Optional environment variables:
+
+- `NIB_MLX_MODEL_ID` - override the default `mlx-community/gemma-4-e2b-it-4bit`
+- `NIB_MLX_REQUEST_TIMEOUT` - request timeout in seconds
+- `HF_TOKEN` - optional Hugging Face token for gated models
+
+First use downloads the selected model from Hugging Face and reuses the local cache for later requests.
 
 ## Docs
 

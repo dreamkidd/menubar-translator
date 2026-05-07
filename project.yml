@@ -2,6 +2,16 @@ name: Nib
 options:
   minimumXcodeGenVersion: 2.38.0
   createIntermediateGroups: true
+packages:
+  mlx-swift-lm:
+    url: https://github.com/ml-explore/mlx-swift-lm
+    from: 3.31.3
+  swift-hf-api-mlx:
+    url: https://github.com/DePasqualeOrg/swift-hf-api-mlx
+    from: 0.2.0
+  swift-tokenizers-mlx:
+    url: https://github.com/DePasqualeOrg/swift-tokenizers-mlx
+    from: 0.3.0
 settings:
   base:
     SWIFT_VERSION: 5.10
@@ -13,6 +23,15 @@ targets:
   Nib:
     type: application
     platform: macOS
+    dependencies:
+      - package: mlx-swift-lm
+        product: MLXLLM
+      - package: mlx-swift-lm
+        product: MLXLMCommon
+      - package: swift-hf-api-mlx
+        product: MLXLMHFAPI
+      - package: swift-tokenizers-mlx
+        product: MLXLMTokenizers
     sources:
       - path: app/Sources
     sources:
