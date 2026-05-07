@@ -1,5 +1,6 @@
 import Foundation
 
+import HFAPI
 import MLXLMHFAPI
 
 struct MLXConfiguration: Sendable, Equatable {
@@ -10,14 +11,20 @@ struct MLXConfiguration: Sendable, Equatable {
     let requestTimeout: TimeInterval
     let huggingFaceToken: String?
 
-    var hubClient: HubClient {
+    func makeHubClient() -> HubClient {
+        let sessionConfiguration = URLSessionConfiguration.default
+        sessionConfiguration.timeoutIntervalForRequest = requestTimeout
+        sessionConfiguration.timeoutIntervalForResource = max(requestTimeout, 3600)
+        let session = URLSession(configuration: sessionConfiguration)
+
         if let huggingFaceToken {
             return HubClient(
+                session: session,
                 host: HubClient.defaultHost,
                 bearerToken: huggingFaceToken
             )
         }
-        return .default
+        return HubClient(session: session)
     }
 
     init(environment: [String: String]) {

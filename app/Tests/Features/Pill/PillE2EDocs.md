@@ -3,7 +3,8 @@
 Run after Phase 3 tasks complete.
 
 ## Setup
-- Ensure Ollama is running with a supported model (or let MockBackend kick in).
+- Optionally set `NIB_MLX_MODEL_ID` if you want to override the default `mlx-community/gemma-4-e2b-it-4bit`.
+- First use may take time because Nib downloads the MLX model from Hugging Face and reuses the local cache afterward.
 - Build + launch:
   ```
   xcodegen generate && xcodebuild -project Nib.xcodeproj -scheme Nib build && open -a Nib

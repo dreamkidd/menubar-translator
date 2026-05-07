@@ -57,8 +57,9 @@ actor MLXModelLoader: MLXModelLoading {
         }
 
         do {
+            let downloader = MLXHubDownloader(client: configuration.makeHubClient())
             let container = try await loadModelContainer(
-                from: configuration.hubClient,
+                from: downloader,
                 using: TokenizersLoader(),
                 id: configuration.modelID
             )
@@ -72,11 +73,18 @@ actor MLXModelLoader: MLXModelLoading {
 
             return container
         } catch {
-            let message = error.localizedDescription
+            let message = errorMessage(for: error)
             await MainActor.run {
                 modelManager.markUnavailable(reason: message)
             }
             throw MLXModelLoaderError.modelUnavailable(message)
         }
+    }
+
+    private func errorMessage(for error: Error) -> String {
+        if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty {
+            return localized
+        }
+        return String(describing: error)
     }
 }
