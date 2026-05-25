@@ -28,11 +28,19 @@ enum MLXModelLoaderError: Error, Equatable, LocalizedError {
 
 enum MLXDownloadProgress {
     static func fraction(for progress: Progress) -> Double? {
+        fraction(for: progress, minimumCompletedUnitCount: nil)
+    }
+
+    static func fraction(for progress: Progress, minimumCompletedUnitCount: Int64?) -> Double? {
         guard progress.totalUnitCount > 0 else {
             return nil
         }
 
-        let fraction = progress.fractionCompleted
+        let completedUnitCount = max(progress.completedUnitCount, minimumCompletedUnitCount ?? 0)
+        let fraction = max(
+            progress.fractionCompleted,
+            Double(completedUnitCount) / Double(progress.totalUnitCount)
+        )
         guard fraction.isFinite else {
             return nil
         }
@@ -40,11 +48,66 @@ enum MLXDownloadProgress {
         return min(max(fraction, 0), 1)
     }
 
-    static func completedBytes(for progress: Progress) -> Int64? {
-        guard let fraction = fraction(for: progress) else {
+    static func completedBytes(for progress: Progress, minimumCompletedUnitCount: Int64? = nil) -> Int64? {
+        guard let fraction = fraction(for: progress, minimumCompletedUnitCount: minimumCompletedUnitCount) else {
             return nil
         }
         return Int64((fraction * Double(progress.totalUnitCount)).rounded())
+    }
+}
+
+enum HuggingFaceCacheLayout {
+    static func repoCacheDirectory(
+        for modelID: String,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let repoDirectoryName = "models--" + modelID.replacingOccurrences(of: "/", with: "--")
+
+        if let hubCache = nonEmptyPath(environment["HUGGINGFACE_HUB_CACHE"]) {
+            return URL(fileURLWithPath: hubCache).appendingPathComponent(repoDirectoryName, isDirectory: true)
+        }
+
+        if let hfHome = nonEmptyPath(environment["HF_HOME"]) {
+            return URL(fileURLWithPath: hfHome)
+                .appendingPathComponent("hub", isDirectory: true)
+                .appendingPathComponent(repoDirectoryName, isDirectory: true)
+        }
+
+        return homeDirectory
+            .appendingPathComponent(".cache", isDirectory: true)
+            .appendingPathComponent("huggingface", isDirectory: true)
+            .appendingPathComponent("hub", isDirectory: true)
+            .appendingPathComponent(repoDirectoryName, isDirectory: true)
+    }
+
+    static func incompleteBlobBytes(in repoCacheDirectory: URL, fileManager: FileManager = .default) -> Int64 {
+        let blobsDirectory = repoCacheDirectory.appendingPathComponent("blobs", isDirectory: true)
+        guard let enumerator = fileManager.enumerator(
+            at: blobsDirectory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return 0
+        }
+
+        var totalBytes: Int64 = 0
+        for case let fileURL as URL in enumerator where fileURL.pathExtension == "incomplete" {
+            guard let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  resourceValues.isRegularFile == true,
+                  let fileSize = resourceValues.fileSize else {
+                continue
+            }
+            totalBytes += Int64(fileSize)
+        }
+        return totalBytes
+    }
+
+    private static func nonEmptyPath(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else {
+            return nil
+        }
+        return path
     }
 }
 
@@ -136,6 +199,7 @@ enum ModelDownloadDiagnostics {
 final class MLXDownloadProgressReporter: @unchecked Sendable {
     private let modelManager: ModelManager
     private let modelID: String
+    private let minimumCompletedUnitCountProvider: @Sendable () -> Int64
     private let pollingIntervalNanoseconds: UInt64
     private let lock = NSLock()
     private var progress: Progress?
@@ -145,10 +209,15 @@ final class MLXDownloadProgressReporter: @unchecked Sendable {
     init(
         modelManager: ModelManager,
         modelID: String,
+        minimumCompletedUnitCount: Int64 = 0,
+        minimumCompletedUnitCountProvider: (@Sendable () -> Int64)? = nil,
         pollingIntervalNanoseconds: UInt64 = 250_000_000
     ) {
         self.modelManager = modelManager
         self.modelID = modelID
+        self.minimumCompletedUnitCountProvider = minimumCompletedUnitCountProvider ?? {
+            minimumCompletedUnitCount
+        }
         self.pollingIntervalNanoseconds = pollingIntervalNanoseconds
     }
 
@@ -204,10 +273,17 @@ final class MLXDownloadProgressReporter: @unchecked Sendable {
         guard let progress else {
             return nil
         }
-        guard let fraction = MLXDownloadProgress.fraction(for: progress) else {
+        let minimumCompletedUnitCount = minimumCompletedUnitCountProvider()
+        guard let fraction = MLXDownloadProgress.fraction(
+            for: progress,
+            minimumCompletedUnitCount: minimumCompletedUnitCount
+        ) else {
             return nil
         }
-        let completedBytes = MLXDownloadProgress.completedBytes(for: progress) ?? progress.completedUnitCount
+        let completedBytes = MLXDownloadProgress.completedBytes(
+            for: progress,
+            minimumCompletedUnitCount: minimumCompletedUnitCount
+        ) ?? max(progress.completedUnitCount, minimumCompletedUnitCount)
         return (
             fraction: fraction,
             completedBytes: completedBytes,
@@ -461,7 +537,14 @@ actor MLXModelLoader: MLXModelLoading {
         modelID: String,
         operation: (@escaping @Sendable (Progress) -> Void) async throws -> T
     ) async throws -> T {
-        let reporter = MLXDownloadProgressReporter(modelManager: modelManager, modelID: modelID)
+        let repoCacheDirectory = HuggingFaceCacheLayout.repoCacheDirectory(for: modelID)
+        let reporter = MLXDownloadProgressReporter(
+            modelManager: modelManager,
+            modelID: modelID,
+            minimumCompletedUnitCountProvider: {
+                HuggingFaceCacheLayout.incompleteBlobBytes(in: repoCacheDirectory)
+            }
+        )
         let pollingTask = reporter.startPolling()
         defer { pollingTask.cancel() }
 

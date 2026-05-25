@@ -78,6 +78,30 @@ final class MLXBackendTests: XCTestCase {
         XCTAssertEqual(MLXDownloadProgress.completedBytes(for: parent), 40)
     }
 
+    func testDownloadProgressUsesCachedPartialBytesAsMinimumCompletedBytes() {
+        let progress = Progress(totalUnitCount: 100)
+        progress.completedUnitCount = 1
+
+        XCTAssertEqual(
+            MLXDownloadProgress.fraction(for: progress, minimumCompletedUnitCount: 42),
+            0.42
+        )
+        XCTAssertEqual(
+            MLXDownloadProgress.completedBytes(for: progress, minimumCompletedUnitCount: 42),
+            42
+        )
+    }
+
+    func testDownloadProgressClampsCachedPartialBytesToTotalBytes() {
+        let progress = Progress(totalUnitCount: 100)
+        progress.completedUnitCount = 1
+
+        XCTAssertEqual(
+            MLXDownloadProgress.fraction(for: progress, minimumCompletedUnitCount: 150),
+            1
+        )
+    }
+
     @MainActor
     func testDownloadProgressReporterPollsProgressObjectBetweenCallbacks() async throws {
         let manager = ModelManager()
@@ -104,6 +128,103 @@ final class MLXBackendTests: XCTestCase {
         }
 
         XCTAssertEqual(manager.downloadProgress, 0.4)
+    }
+
+    @MainActor
+    func testDownloadProgressReporterDoesNotRegressBelowCachedPartialBytes() async throws {
+        let manager = ModelManager()
+        manager.markDownloading(progress: 0)
+        let reporter = MLXDownloadProgressReporter(
+            modelManager: manager,
+            modelID: "mlx-community/gemma-4-e2b-it-4bit",
+            minimumCompletedUnitCount: 42,
+            pollingIntervalNanoseconds: 10_000_000
+        )
+
+        let progress = Progress(totalUnitCount: 100)
+        progress.completedUnitCount = 1
+        reporter.receive(progress)
+
+        for _ in 0..<20 {
+            if manager.downloadProgress == 0.42 {
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertEqual(manager.downloadProgress, 0.42)
+    }
+
+    @MainActor
+    func testDownloadProgressReporterPollsGrowingCachedPartialBytes() async throws {
+        let manager = ModelManager()
+        manager.markDownloading(progress: 0)
+        var cachedPartialBytes: Int64 = 42
+        let reporter = MLXDownloadProgressReporter(
+            modelManager: manager,
+            modelID: "mlx-community/gemma-4-e2b-it-4bit",
+            minimumCompletedUnitCountProvider: {
+                cachedPartialBytes
+            },
+            pollingIntervalNanoseconds: 10_000_000
+        )
+        let pollingTask = reporter.startPolling()
+        defer { pollingTask.cancel() }
+
+        let progress = Progress(totalUnitCount: 100)
+        progress.completedUnitCount = 1
+        reporter.receive(progress)
+        cachedPartialBytes = 50
+
+        for _ in 0..<20 {
+            if manager.downloadProgress == 0.5 {
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertEqual(manager.downloadProgress, 0.5)
+    }
+
+    func testHuggingFaceCacheLayoutUsesHubCacheEnvironment() {
+        let url = HuggingFaceCacheLayout.repoCacheDirectory(
+            for: "mlx-community/gemma-4-e2b-it-4bit",
+            environment: ["HUGGINGFACE_HUB_CACHE": "/tmp/hf-hub"],
+            homeDirectory: URL(fileURLWithPath: "/Users/example")
+        )
+
+        XCTAssertEqual(
+            url.path,
+            "/tmp/hf-hub/models--mlx-community--gemma-4-e2b-it-4bit"
+        )
+    }
+
+    func testHuggingFaceCacheLayoutUsesHFHomeEnvironment() {
+        let url = HuggingFaceCacheLayout.repoCacheDirectory(
+            for: "mlx-community/gemma-4-e2b-it-4bit",
+            environment: ["HF_HOME": "/tmp/hf-home"],
+            homeDirectory: URL(fileURLWithPath: "/Users/example")
+        )
+
+        XCTAssertEqual(
+            url.path,
+            "/tmp/hf-home/hub/models--mlx-community--gemma-4-e2b-it-4bit"
+        )
+    }
+
+    func testHuggingFaceCacheLayoutCountsIncompleteBlobBytes() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let blobs = root.appendingPathComponent("blobs", isDirectory: true)
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        try Data(repeating: 0, count: 3).write(to: blobs.appendingPathComponent("a.incomplete"))
+        try Data(repeating: 0, count: 5).write(to: blobs.appendingPathComponent("b.incomplete"))
+        try Data(repeating: 0, count: 7).write(to: blobs.appendingPathComponent("complete-blob"))
+        defer {
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        XCTAssertEqual(HuggingFaceCacheLayout.incompleteBlobBytes(in: root), 8)
     }
 
     func testDownloadSelectionUsesMLXModelFilePatterns() {
