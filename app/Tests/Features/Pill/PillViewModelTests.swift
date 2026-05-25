@@ -3,13 +3,29 @@ import XCTest
 
 @MainActor
 final class PillViewModelTests: XCTestCase {
+    private actor ExecutionGate {
+        private var continuation: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+            }
+        }
+
+        func release() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
     private func makeViewModel(
         engine: any IntentEngine = DefaultIntentEngine(
             backend: MockBackend(),
             registry: IntentRegistry(handlers: [TranslateHandler()])
-        )
+        ),
+        modelManager: ModelManager? = nil
     ) -> PillViewModel {
-        PillViewModel(engine: engine, defaultIntent: .translate)
+        PillViewModel(engine: engine, defaultIntent: .translate, modelManager: modelManager)
     }
 
     func testInitialStateIsIdle() {
@@ -98,5 +114,49 @@ final class PillViewModelTests: XCTestCase {
         } else {
             XCTFail("expected error, got \(vm.state)")
         }
+    }
+
+    func testModelDownloadingStatusReplacesThinkingWhileTaskRuns() async {
+        struct BlockingEngine: IntentEngine {
+            let gate: ExecutionGate
+
+            func execute(_ request: IntentRequest) async throws -> IntentResult {
+                await gate.wait()
+                return IntentResult(
+                    intent: request.intent,
+                    input: request.text,
+                    output: "done",
+                    backendIdentifier: "mlx:test",
+                    latencyMs: 5
+                )
+            }
+        }
+
+        let gate = ExecutionGate()
+        let manager = ModelManager()
+        let vm = makeViewModel(
+            engine: BlockingEngine(gate: gate),
+            modelManager: manager
+        )
+
+        let task = vm.run(
+            request: IntentRequest(
+                intent: .translate,
+                text: "hello",
+                captureSource: .selection,
+                deliveryMode: .replaceSelection,
+                translateDirection: .englishToChinese,
+                translateMode: .quick
+            )
+        )
+
+        await Task.yield()
+        manager.markDownloading()
+        await Task.yield()
+
+        XCTAssertEqual(vm.state, .downloading)
+
+        await gate.release()
+        await task.value
     }
 }

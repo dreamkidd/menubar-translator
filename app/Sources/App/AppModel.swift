@@ -11,10 +11,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var currentMode: TranslationMode = .quick
     @Published var quickTemperature: Double = TranslationOptions.quickDefault.temperature
     @Published var quickMaxOutputTokens: Int = TranslationOptions.quickDefault.maxOutputTokens
+    @Published private(set) var isDownloadingModel: Bool = false
 
     let intentEngine: any IntentEngine
     let clipboardTextSource: ClipboardTextSource
     let modelManager: ModelManager
+    private let modelDownloader: any ModelDownloading
     private let triggerCoordinator: TranslationTriggerCoordinator
     private let hotkeyManager: HotkeyManager
     private let floatingPanelController = FloatingPanelController()
@@ -22,15 +24,20 @@ final class AppModel: ObservableObject {
     init(
         intentEngine: (any IntentEngine)? = nil,
         clipboardTextSource: ClipboardTextSource = ClipboardTextSource(),
-        modelManager: ModelManager? = nil
+        modelManager: ModelManager? = nil,
+        modelDownloader: (any ModelDownloading)? = nil
     ) {
         let hotkeyManager = HotkeyManager()
         let resolvedModelManager = modelManager ?? ModelManager()
+        let sharedModelLoader = MLXModelLoader()
         let resolvedIntentEngine: any IntentEngine
         if let intentEngine {
             resolvedIntentEngine = intentEngine
         } else {
-            let backend = BackendFactory.makeDefaultBackend(modelManager: resolvedModelManager)
+            let backend = BackendFactory.makeDefaultBackend(
+                modelManager: resolvedModelManager,
+                loader: sharedModelLoader
+            )
             let library: IntentPromptLibrary
             do {
                 library = try IntentPromptLibrary.loadBundled()
@@ -51,6 +58,11 @@ final class AppModel: ObservableObject {
         self.intentEngine = resolvedIntentEngine
         self.clipboardTextSource = clipboardTextSource
         self.modelManager = resolvedModelManager
+        let resolvedModelDownloader = modelDownloader ?? BackendFactory.makeDefaultModelDownloader(
+            modelManager: resolvedModelManager,
+            loader: sharedModelLoader
+        )
+        self.modelDownloader = resolvedModelDownloader
         self.triggerCoordinator = TranslationTriggerCoordinator(
             clipboardTextSource: clipboardTextSource,
             intentEngine: resolvedIntentEngine
@@ -78,12 +90,20 @@ final class AppModel: ObservableObject {
             }
         )
         try? hotkeyManager.register(binding: pillBinding)
+
+        Task {
+            await resolvedModelDownloader.refreshAvailability()
+        }
     }
 
     // MARK: - Pill
 
     private lazy var pillViewModel: PillViewModel = {
-        PillViewModel(engine: intentEngine, defaultIntent: .translate)
+        PillViewModel(
+            engine: intentEngine,
+            defaultIntent: .translate,
+            modelManager: modelManager
+        )
     }()
 
     private lazy var pillController: PillController = {
@@ -147,6 +167,37 @@ final class AppModel: ObservableObject {
     func copyLatestTranslation() {
         guard let translatedText = latestResult?.output else { return }
         ClipboardWriter.write(text: translatedText)
+    }
+
+    @discardableResult
+    func downloadModel() -> Task<Void, Never> {
+        guard !isDownloadingModel else {
+            ModelDownloadDiagnostics.info(
+                "model_download ui_request_ignored reason=already_downloading"
+            )
+            return Task {}
+        }
+
+        ModelDownloadDiagnostics.info("model_download ui_request_started")
+        isDownloadingModel = true
+        lastErrorMessage = nil
+
+        let downloader = modelDownloader
+        return Task {
+            defer {
+                ModelDownloadDiagnostics.info("model_download ui_request_finished")
+                isDownloadingModel = false
+            }
+
+            do {
+                try await downloader.downloadModel()
+            } catch {
+                lastErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                ModelDownloadDiagnostics.error(
+                    "model_download ui_request_failed error=\(lastErrorMessage ?? error.localizedDescription)"
+                )
+            }
+        }
     }
 
     private func handleGlobalShortcutTrigger() {

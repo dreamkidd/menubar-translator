@@ -1,14 +1,111 @@
-import Darwin
 import Foundation
 
 import HFAPI
 import MLXLMCommon
 
+protocol MLXHubSnapshotClient: Sendable {
+    func cachedSnapshot(
+        repo: Repo.ID,
+        revision: String,
+        matching patterns: [String]
+    ) -> URL?
+
+    func downloadSnapshot(
+        repo: Repo.ID,
+        revision: String,
+        matching patterns: [String],
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL
+}
+
+extension HubClient: MLXHubSnapshotClient {
+    func cachedSnapshot(
+        repo: Repo.ID,
+        revision: String,
+        matching patterns: [String]
+    ) -> URL? {
+        resolveCachedSnapshot(
+            repo: repo,
+            revision: revision,
+            matching: patterns
+        )
+    }
+
+    func downloadSnapshot(
+        repo: Repo.ID,
+        revision: String,
+        matching patterns: [String],
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL {
+        try await downloadSnapshot(
+            of: repo,
+            revision: revision,
+            matching: patterns,
+            progressHandler: progressHandler
+        )
+    }
+}
+
+enum MLXDownloadRetryPolicy {
+    static let maxAttempts = 3
+
+    static func shouldRetry(
+        _ error: Error,
+        attempt: Int,
+        maxAttempts: Int = Self.maxAttempts
+    ) -> Bool {
+        guard attempt < maxAttempts else {
+            return false
+        }
+
+        guard let code = urlErrorCode(from: error) else {
+            return false
+        }
+
+        return transientURLErrorCodes.contains(code)
+    }
+
+    static func delayNanoseconds(for attempt: Int) -> UInt64 {
+        UInt64(max(attempt, 1)) * 1_000_000_000
+    }
+
+    private static let transientURLErrorCodes: Set<URLError.Code> = [
+        .timedOut,
+        .cannotFindHost,
+        .cannotConnectToHost,
+        .networkConnectionLost,
+        .dnsLookupFailed,
+        .notConnectedToInternet,
+        .secureConnectionFailed,
+        .internationalRoamingOff,
+        .callIsActive,
+        .dataNotAllowed
+    ]
+
+    private static func urlErrorCode(from error: Error) -> URLError.Code? {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return URLError.Code(rawValue: nsError.code)
+        }
+
+        if let underlyingError = nsError.userInfo[NSUnderlyingErrorKey] as? NSError,
+           underlyingError.domain == NSURLErrorDomain {
+            return URLError.Code(rawValue: underlyingError.code)
+        }
+
+        return nil
+    }
+}
+
 struct MLXHubDownloader: Downloader {
-    private let client: HubClient
+    let snapshotClient: any MLXHubSnapshotClient
 
     init(client: HubClient) {
-        self.client = client
+        self.snapshotClient = client
+    }
+
+    init(snapshotClient: any MLXHubSnapshotClient) {
+        self.snapshotClient = snapshotClient
     }
 
     func download(
@@ -19,89 +116,84 @@ struct MLXHubDownloader: Downloader {
         progressHandler: @Sendable @escaping (Progress) -> Void
     ) async throws -> URL {
         guard let repoID = Repo.ID(rawValue: id) else {
-            throw MLXHubDownloaderError.invalidRepositoryID(id)
+            throw MLXModelLoaderError.modelUnavailable("Invalid Hugging Face repository ID: \(id)")
         }
 
-        let requestedRevision = revision ?? "main"
-        let model = try await client.getModel(
-            repoID,
-            revision: requestedRevision,
-            filesMetadata: true
-        )
-        let resolvedRevision = model.sha ?? requestedRevision
-
-        let siblings: [Model.SiblingInfo] = model.siblings ?? []
-        let entries = siblings.filter { sibling in
-            patterns.isEmpty || patterns.contains { fnmatch($0, sibling.relativeFilename, 0) == 0 }
-        }
-        guard !entries.isEmpty else {
-            throw MLXHubDownloaderError.noMatchingFiles(id: id, patterns: patterns)
-        }
-
-        let snapshotDirectory = makeSnapshotDirectory(repoID: repoID, revision: resolvedRevision)
-        try FileManager.default.createDirectory(
-            at: snapshotDirectory,
-            withIntermediateDirectories: true
-        )
-
-        let totalBytes = entries.reduce(Int64(0)) { partial, sibling in
-            partial + Int64(sibling.size ?? 1)
-        }
-        let totalProgress = Progress(totalUnitCount: totalBytes)
-        progressHandler(totalProgress)
-
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for sibling in entries {
-                let pendingUnitCount = Int64(sibling.size ?? 1)
-                let fileProgress = Progress(
-                    totalUnitCount: pendingUnitCount,
-                    parent: totalProgress,
-                    pendingUnitCount: pendingUnitCount
+        let revision = revision ?? "main"
+        if !useLatest,
+           let cached = snapshotClient.cachedSnapshot(
+               repo: repoID,
+               revision: revision,
+               matching: patterns
+           ) {
+            ModelDownloadDiagnostics.info(
+                ModelDownloadLogMessage.event(
+                    "snapshot_cache_hit",
+                    modelID: id,
+                    detail: "revision=\(revision)"
                 )
-
-                group.addTask {
-                    _ = try await client.downloadFile(
-                        at: sibling.relativeFilename,
-                        from: repoID,
-                        revision: resolvedRevision,
-                        to: snapshotDirectory,
-                        cachePolicy: useLatest ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy,
-                        progress: fileProgress,
-                        transport: .lfs,
-                        expectedSize: sibling.size
-                    )
-                    fileProgress.completedUnitCount = fileProgress.totalUnitCount
-                }
-            }
-
-            for try await _ in group {
-                progressHandler(totalProgress)
-            }
+            )
+            return cached
         }
 
-        return snapshotDirectory
+        ModelDownloadDiagnostics.info(
+            ModelDownloadLogMessage.event(
+                "snapshot_download_begin",
+                modelID: id,
+                detail: "revision=\(revision) patterns=\(patterns.joined(separator: ","))"
+            )
+        )
+        let snapshotRoot = try await downloadSnapshotWithRetry(
+            repo: repoID,
+            modelID: id,
+            revision: revision,
+            matching: patterns,
+            progressHandler: progressHandler
+        )
+        ModelDownloadDiagnostics.info(
+            ModelDownloadLogMessage.event(
+                "snapshot_download_finished",
+                modelID: id,
+                detail: "path=\(snapshotRoot.path)"
+            )
+        )
+        return snapshotRoot
     }
 
-    private func makeSnapshotDirectory(repoID: Repo.ID, revision: String) -> URL {
-        let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("NibMLXSnapshots", isDirectory: true)
-            .appendingPathComponent(repoID.namespace, isDirectory: true)
-            .appendingPathComponent(repoID.name, isDirectory: true)
-
-        return base.appendingPathComponent(revision, isDirectory: true)
-    }
-}
-
-enum MLXHubDownloaderError: LocalizedError {
-    case invalidRepositoryID(String)
-    case noMatchingFiles(id: String, patterns: [String])
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidRepositoryID(let id):
-            return "Invalid Hugging Face repository ID: \(id)"
-        case .noMatchingFiles(let id, let patterns):
-            return "No files matched \(patterns.joined(separator: ", ")) in \(id)"
+    private func downloadSnapshotWithRetry(
+        repo: Repo.ID,
+        modelID: String,
+        revision: String,
+        matching patterns: [String],
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL {
+        var attempt = 1
+        while true {
+            do {
+                return try await snapshotClient.downloadSnapshot(
+                    repo: repo,
+                    revision: revision,
+                    matching: patterns,
+                    progressHandler: progressHandler
+                )
+            } catch {
+                let errorDescription = ModelDownloadLogMessage.errorDescription(for: error)
+                if MLXDownloadRetryPolicy.shouldRetry(error, attempt: attempt) {
+                    ModelDownloadDiagnostics.error(
+                        ModelDownloadLogMessage.event(
+                            "snapshot_retry",
+                            modelID: modelID,
+                            detail: "attempt=\(attempt + 1)/\(MLXDownloadRetryPolicy.maxAttempts) error=\(errorDescription)"
+                        )
+                    )
+                    try await Task.sleep(
+                        nanoseconds: MLXDownloadRetryPolicy.delayNanoseconds(for: attempt)
+                    )
+                    attempt += 1
+                    continue
+                }
+                throw error
+            }
         }
     }
 }

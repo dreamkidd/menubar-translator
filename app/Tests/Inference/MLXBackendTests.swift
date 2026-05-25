@@ -1,4 +1,7 @@
 import XCTest
+
+import HFAPI
+
 @testable import Nib
 
 final class MLXBackendTests: XCTestCase {
@@ -58,6 +61,159 @@ final class MLXBackendTests: XCTestCase {
             XCTFail("unexpected error: \(error)")
         }
     }
+
+    func testDownloadProgressUsesFractionCompletedForChildProgressUpdates() {
+        let parent = Progress(totalUnitCount: 100)
+        let child = Progress(totalUnitCount: 100, parent: parent, pendingUnitCount: 100)
+        child.completedUnitCount = 25
+
+        XCTAssertEqual(MLXDownloadProgress.fraction(for: parent), 0.25)
+    }
+
+    func testDownloadProgressCompletedBytesUsesFractionForChildProgressUpdates() {
+        let parent = Progress(totalUnitCount: 100)
+        let child = Progress(totalUnitCount: 100, parent: parent, pendingUnitCount: 100)
+        child.completedUnitCount = 40
+
+        XCTAssertEqual(MLXDownloadProgress.completedBytes(for: parent), 40)
+    }
+
+    @MainActor
+    func testDownloadProgressReporterPollsProgressObjectBetweenCallbacks() async throws {
+        let manager = ModelManager()
+        manager.markDownloading(progress: 0)
+        let reporter = MLXDownloadProgressReporter(
+            modelManager: manager,
+            modelID: "mlx-community/gemma-4-e2b-it-4bit",
+            pollingIntervalNanoseconds: 10_000_000
+        )
+        let pollingTask = reporter.startPolling()
+        defer { pollingTask.cancel() }
+
+        let parent = Progress(totalUnitCount: 100)
+        let child = Progress(totalUnitCount: 100, parent: parent, pendingUnitCount: 100)
+        reporter.receive(parent)
+
+        child.completedUnitCount = 40
+
+        for _ in 0..<20 {
+            if manager.downloadProgress == 0.4 {
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertEqual(manager.downloadProgress, 0.4)
+    }
+
+    func testDownloadSelectionUsesMLXModelFilePatterns() {
+        XCTAssertEqual(
+            MLXDownloadSelection.modelFilePatterns,
+            ["*.safetensors", "*.json", "*.jinja"]
+        )
+    }
+
+    func testProgressLogMessageIncludesRepoFileBytesAndPercent() {
+        let message = ModelDownloadLogMessage.progress(
+            modelID: "mlx-community/gemma-4-e2b-it-4bit",
+            file: "model.safetensors",
+            completedBytes: 711_863_721,
+            totalBytes: 3_581_101_896
+        )
+
+        XCTAssertEqual(
+            message,
+            "model_download progress model=mlx-community/gemma-4-e2b-it-4bit file=model.safetensors bytes=711863721/3581101896 percent=19.88"
+        )
+    }
+
+    func testDownloadErrorDescriptionRedactsSignedURLQuery() {
+        let error = NSError(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorTimedOut,
+            userInfo: [
+                NSLocalizedDescriptionKey: "The request timed out.",
+                NSURLErrorFailingURLStringErrorKey: "https://cas-bridge.xethub.hf.co/xet-bridge-us/repo/model.safetensors?Signature=secret&Policy=policy&Key-Pair-Id=key"
+            ]
+        )
+
+        let message = ModelDownloadLogMessage.errorDescription(for: error)
+
+        XCTAssertTrue(message.contains("NSURLErrorDomain Code=-1001"))
+        XCTAssertTrue(message.contains("The request timed out."))
+        XCTAssertTrue(message.contains("url=https://cas-bridge.xethub.hf.co/xet-bridge-us/repo/model.safetensors"))
+        XCTAssertFalse(message.contains("Signature"))
+        XCTAssertFalse(message.contains("Policy"))
+        XCTAssertFalse(message.contains("Key-Pair-Id"))
+    }
+
+    func testTimedOutDownloadErrorIsRetryableBeforeMaxAttempts() {
+        let error = URLError(.timedOut)
+
+        XCTAssertTrue(MLXDownloadRetryPolicy.shouldRetry(error, attempt: 1, maxAttempts: 3))
+        XCTAssertFalse(MLXDownloadRetryPolicy.shouldRetry(error, attempt: 3, maxAttempts: 3))
+    }
+
+    func testHubDownloaderReturnsCachedSnapshotWithoutNetworkWhenUseLatestIsFalse() async throws {
+        let cachedURL = URL(fileURLWithPath: "/tmp/cached-model")
+        let client = StubSnapshotClient(cachedSnapshotURL: cachedURL)
+        let downloader = MLXHubDownloader(snapshotClient: client)
+
+        let url = try await downloader.download(
+            id: "mlx-community/gemma-4-e2b-it-4bit",
+            revision: "main",
+            matching: ["*.safetensors", "*.json"],
+            useLatest: false,
+            progressHandler: { _ in }
+        )
+
+        XCTAssertEqual(url, cachedURL)
+        XCTAssertEqual(client.downloadSnapshotCallCount, 0)
+    }
+
+    func testHubDownloaderUsesSnapshotAPIWhenCacheMisses() async throws {
+        let downloadedURL = URL(fileURLWithPath: "/tmp/downloaded-model")
+        let client = StubSnapshotClient(downloadedSnapshotURL: downloadedURL)
+        let downloader = MLXHubDownloader(snapshotClient: client)
+        var progressFractions: [Double] = []
+
+        let url = try await downloader.download(
+            id: "mlx-community/gemma-4-e2b-it-4bit",
+            revision: "main",
+            matching: ["*.safetensors", "*.json"],
+            useLatest: false,
+            progressHandler: { progress in
+                progressFractions.append(progress.fractionCompleted)
+            }
+        )
+
+        XCTAssertEqual(url, downloadedURL)
+        XCTAssertEqual(client.downloadSnapshotCallCount, 1)
+        XCTAssertEqual(client.downloadedRevision, "main")
+        XCTAssertEqual(client.downloadedPatterns, ["*.safetensors", "*.json"])
+        XCTAssertEqual(progressFractions, [1])
+    }
+
+    func testHubDownloaderUseLatestBypassesCachedSnapshot() async throws {
+        let cachedURL = URL(fileURLWithPath: "/tmp/cached-model")
+        let downloadedURL = URL(fileURLWithPath: "/tmp/downloaded-model")
+        let client = StubSnapshotClient(
+            cachedSnapshotURL: cachedURL,
+            downloadedSnapshotURL: downloadedURL
+        )
+        let downloader = MLXHubDownloader(snapshotClient: client)
+
+        let url = try await downloader.download(
+            id: "mlx-community/gemma-4-e2b-it-4bit",
+            revision: "main",
+            matching: ["*.safetensors", "*.json"],
+            useLatest: true,
+            progressHandler: { _ in }
+        )
+
+        XCTAssertEqual(url, downloadedURL)
+        XCTAssertEqual(client.downloadSnapshotCallCount, 1)
+    }
 }
 
 private struct StubMLXModelLoader: MLXModelLoading {
@@ -74,6 +230,20 @@ private struct StubMLXModelLoader: MLXModelLoading {
         self.error = error
     }
 
+    func refreshAvailability(
+        for configuration: MLXConfiguration,
+        modelManager: ModelManager
+    ) async {}
+
+    func downloadModel(
+        for configuration: MLXConfiguration,
+        modelManager: ModelManager
+    ) async throws {
+        if let error {
+            throw error
+        }
+    }
+
     func responseGenerator(
         for configuration: MLXConfiguration,
         modelManager: ModelManager
@@ -85,5 +255,46 @@ private struct StubMLXModelLoader: MLXModelLoading {
         return MLXResponseGenerator { _, _, _, _ in
             output ?? ""
         }
+    }
+}
+
+private final class StubSnapshotClient: MLXHubSnapshotClient, @unchecked Sendable {
+    let cachedSnapshotURL: URL?
+    let downloadedSnapshotURL: URL
+    private(set) var downloadSnapshotCallCount = 0
+    private(set) var downloadedRevision: String?
+    private(set) var downloadedPatterns: [String]?
+
+    init(
+        cachedSnapshotURL: URL? = nil,
+        downloadedSnapshotURL: URL = URL(fileURLWithPath: "/tmp/downloaded")
+    ) {
+        self.cachedSnapshotURL = cachedSnapshotURL
+        self.downloadedSnapshotURL = downloadedSnapshotURL
+    }
+
+    func cachedSnapshot(
+        repo: Repo.ID,
+        revision: String,
+        matching patterns: [String]
+    ) -> URL? {
+        cachedSnapshotURL
+    }
+
+    func downloadSnapshot(
+        repo: Repo.ID,
+        revision: String,
+        matching patterns: [String],
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL {
+        downloadSnapshotCallCount += 1
+        downloadedRevision = revision
+        downloadedPatterns = patterns
+
+        let progress = Progress(totalUnitCount: 1)
+        progress.completedUnitCount = 1
+        progressHandler(progress)
+
+        return downloadedSnapshotURL
     }
 }

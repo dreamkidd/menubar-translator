@@ -4,6 +4,8 @@ enum PillState: Equatable {
     case idle
     case listening
     case thinking
+    case downloading
+    case loading
     case ready(preview: String)
     case error(String)
 
@@ -15,6 +17,10 @@ enum PillState: Equatable {
             return "Listening…"
         case .thinking:
             return "Thinking…"
+        case .downloading:
+            return "Downloading model…"
+        case .loading:
+            return "Loading model…"
         case .ready(let preview):
             return preview
         case .error(let message):
@@ -26,7 +32,7 @@ enum PillState: Equatable {
         switch self {
         case .ready, .error:
             return true
-        case .idle, .listening, .thinking:
+        case .idle, .listening, .thinking, .downloading, .loading:
             return false
         }
     }

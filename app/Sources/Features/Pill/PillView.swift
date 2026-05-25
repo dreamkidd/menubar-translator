@@ -33,7 +33,7 @@ struct PillView: View {
         switch viewModel.state {
         case .idle:
             return .gray.opacity(0.4)
-        case .listening, .thinking:
+        case .listening, .thinking, .downloading, .loading:
             return .blue
         case .ready:
             return .green
@@ -44,7 +44,7 @@ struct PillView: View {
 
     private var isActive: Bool {
         switch viewModel.state {
-        case .listening, .thinking:
+        case .listening, .thinking, .downloading, .loading:
             return true
         case .idle, .ready, .error:
             return false

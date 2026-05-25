@@ -1,7 +1,13 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var appModel: AppModel
+    @ObservedObject private var appModel: AppModel
+    @ObservedObject private var modelManager: ModelManager
+
+    init(appModel: AppModel) {
+        self._appModel = ObservedObject(wrappedValue: appModel)
+        self._modelManager = ObservedObject(wrappedValue: appModel.modelManager)
+    }
 
     var body: some View {
         Form {
@@ -45,7 +51,24 @@ struct SettingsView: View {
                     "Model ID",
                     value: MLXConfiguration(environment: ProcessInfo.processInfo.environment).modelID
                 )
-                LabeledContent("Status", value: appModel.modelManager.status.description)
+                LabeledContent("Status", value: modelManager.status.description)
+                Button {
+                    appModel.downloadModel()
+                } label: {
+                    if appModel.isDownloadingModel {
+                        HStack {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Downloading Model")
+                        }
+                    } else {
+                        Text("Download Model")
+                    }
+                }
+                .disabled(appModel.isDownloadingModel)
+                if appModel.isDownloadingModel {
+                    downloadProgressView
+                }
                 Text("Nib downloads the configured MLX model from Hugging Face on first use and reuses the local cache for later requests.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -58,5 +81,19 @@ struct SettingsView: View {
             }
         }
         .padding()
+    }
+
+    @ViewBuilder
+    private var downloadProgressView: some View {
+        if let progress = modelManager.downloadProgress {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: progress)
+                Text("\(Int((progress * 100).rounded()))%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            ProgressView()
+        }
     }
 }

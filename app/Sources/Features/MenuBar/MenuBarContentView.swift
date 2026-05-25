@@ -96,10 +96,16 @@ struct MenuBarContentView: View {
 
             Spacer()
 
-            Button("Settings") {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                NSApp.activate(ignoringOtherApps: true)
+            SettingsLink {
+                Text("Settings")
             }
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    DispatchQueue.main.async {
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                }
+            )
         }
     }
 }
