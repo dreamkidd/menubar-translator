@@ -14,6 +14,7 @@ protocol MLXHubSnapshotClient: Sendable {
         repo: Repo.ID,
         revision: String,
         matching patterns: [String],
+        maxConcurrent: Int,
         progressHandler: @Sendable @escaping (Progress) -> Void
     ) async throws -> URL
 }
@@ -35,19 +36,23 @@ extension HubClient: MLXHubSnapshotClient {
         repo: Repo.ID,
         revision: String,
         matching patterns: [String],
+        maxConcurrent: Int,
         progressHandler: @Sendable @escaping (Progress) -> Void
     ) async throws -> URL {
         try await downloadSnapshot(
             of: repo,
             revision: revision,
             matching: patterns,
+            maxConcurrent: maxConcurrent,
             progressHandler: progressHandler
         )
     }
 }
 
 enum MLXDownloadRetryPolicy {
-    static let maxAttempts = 3
+    static let maxAttempts = 120
+    static let maxConcurrentDownloads = 1
+    static let maxDelayNanoseconds: UInt64 = 300_000_000_000
 
     static func shouldRetry(
         _ error: Error,
@@ -66,7 +71,12 @@ enum MLXDownloadRetryPolicy {
     }
 
     static func delayNanoseconds(for attempt: Int) -> UInt64 {
-        UInt64(max(attempt, 1)) * 1_000_000_000
+        let boundedExponent = max(attempt - 1, 0)
+        if boundedExponent >= 9 {
+            return maxDelayNanoseconds
+        }
+        let seconds = UInt64(1 << boundedExponent)
+        return min(seconds * 1_000_000_000, maxDelayNanoseconds)
     }
 
     private static let transientURLErrorCodes: Set<URLError.Code> = [
@@ -99,13 +109,26 @@ enum MLXDownloadRetryPolicy {
 
 struct MLXHubDownloader: Downloader {
     let snapshotClient: any MLXHubSnapshotClient
+    private let sleep: @Sendable (UInt64) async throws -> Void
 
-    init(client: HubClient) {
+    init(
+        client: HubClient,
+        sleep: @escaping @Sendable (UInt64) async throws -> Void = { nanoseconds in
+            try await Task.sleep(nanoseconds: nanoseconds)
+        }
+    ) {
         self.snapshotClient = client
+        self.sleep = sleep
     }
 
-    init(snapshotClient: any MLXHubSnapshotClient) {
+    init(
+        snapshotClient: any MLXHubSnapshotClient,
+        sleep: @escaping @Sendable (UInt64) async throws -> Void = { nanoseconds in
+            try await Task.sleep(nanoseconds: nanoseconds)
+        }
+    ) {
         self.snapshotClient = snapshotClient
+        self.sleep = sleep
     }
 
     func download(
@@ -113,6 +136,24 @@ struct MLXHubDownloader: Downloader {
         revision: String?,
         matching patterns: [String],
         useLatest: Bool,
+        progressHandler: @Sendable @escaping (Progress) -> Void
+    ) async throws -> URL {
+        try await downloadResilientSnapshot(
+            id: id,
+            revision: revision,
+            matching: patterns,
+            useLatest: useLatest,
+            retryHandler: nil,
+            progressHandler: progressHandler
+        )
+    }
+
+    func downloadResilientSnapshot(
+        id: String,
+        revision: String?,
+        matching patterns: [String],
+        useLatest: Bool,
+        retryHandler: (@Sendable (Int, UInt64, Error) async -> Void)?,
         progressHandler: @Sendable @escaping (Progress) -> Void
     ) async throws -> URL {
         guard let repoID = Repo.ID(rawValue: id) else {
@@ -140,7 +181,7 @@ struct MLXHubDownloader: Downloader {
             ModelDownloadLogMessage.event(
                 "snapshot_download_begin",
                 modelID: id,
-                detail: "revision=\(revision) patterns=\(patterns.joined(separator: ","))"
+                detail: "revision=\(revision) patterns=\(patterns.joined(separator: ",")) maxConcurrent=\(MLXDownloadRetryPolicy.maxConcurrentDownloads)"
             )
         )
         let snapshotRoot = try await downloadSnapshotWithRetry(
@@ -148,6 +189,8 @@ struct MLXHubDownloader: Downloader {
             modelID: id,
             revision: revision,
             matching: patterns,
+            maxConcurrent: MLXDownloadRetryPolicy.maxConcurrentDownloads,
+            retryHandler: retryHandler,
             progressHandler: progressHandler
         )
         ModelDownloadDiagnostics.info(
@@ -165,6 +208,8 @@ struct MLXHubDownloader: Downloader {
         modelID: String,
         revision: String,
         matching patterns: [String],
+        maxConcurrent: Int,
+        retryHandler: (@Sendable (Int, UInt64, Error) async -> Void)?,
         progressHandler: @Sendable @escaping (Progress) -> Void
     ) async throws -> URL {
         var attempt = 1
@@ -174,21 +219,22 @@ struct MLXHubDownloader: Downloader {
                     repo: repo,
                     revision: revision,
                     matching: patterns,
+                    maxConcurrent: maxConcurrent,
                     progressHandler: progressHandler
                 )
             } catch {
                 let errorDescription = ModelDownloadLogMessage.errorDescription(for: error)
                 if MLXDownloadRetryPolicy.shouldRetry(error, attempt: attempt) {
+                    let delay = MLXDownloadRetryPolicy.delayNanoseconds(for: attempt)
                     ModelDownloadDiagnostics.error(
                         ModelDownloadLogMessage.event(
                             "snapshot_retry",
                             modelID: modelID,
-                            detail: "attempt=\(attempt + 1)/\(MLXDownloadRetryPolicy.maxAttempts) error=\(errorDescription)"
+                            detail: "attempt=\(attempt + 1)/\(MLXDownloadRetryPolicy.maxAttempts) delayNanoseconds=\(delay) error=\(errorDescription)"
                         )
                     )
-                    try await Task.sleep(
-                        nanoseconds: MLXDownloadRetryPolicy.delayNanoseconds(for: attempt)
-                    )
+                    await retryHandler?(attempt + 1, delay, error)
+                    try await sleep(delay)
                     attempt += 1
                     continue
                 }

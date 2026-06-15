@@ -52,6 +52,49 @@ final class ModelManagerTests: XCTestCase {
         XCTAssertNil(manager.downloadProgress)
     }
 
+    func testRetryingPreservesDownloadProgress() {
+        let manager = ModelManager()
+
+        manager.markDownloading(progress: 0.46)
+        manager.markRetryingDownload(reason: "network reset")
+
+        XCTAssertEqual(manager.status, .retryingDownload(reason: "network reset"))
+        XCTAssertEqual(manager.downloadProgress, 0.46)
+    }
+
+    func testDownloadedStatusDisablesDownloadAction() {
+        let manager = ModelManager()
+
+        manager.markDownloaded()
+
+        XCTAssertFalse(manager.status.isDownloadActionEnabled)
+        XCTAssertFalse(manager.status.isDownloadInProgress)
+        XCTAssertFalse(manager.status.showsDownloadActivityIndicator)
+        XCTAssertEqual(manager.status.downloadActionTitle, "Model Downloaded")
+    }
+
+    func testUnavailableStatusAllowsDownloadAction() {
+        let manager = ModelManager()
+
+        manager.markUnavailable(reason: "network reset")
+
+        XCTAssertTrue(manager.status.isDownloadActionEnabled)
+        XCTAssertFalse(manager.status.isDownloadInProgress)
+        XCTAssertFalse(manager.status.showsDownloadActivityIndicator)
+        XCTAssertEqual(manager.status.downloadActionTitle, "Download Model")
+    }
+
+    func testRetryingStatusShowsDownloadInProgress() {
+        let manager = ModelManager()
+
+        manager.markRetryingDownload(reason: "network reset")
+
+        XCTAssertFalse(manager.status.isDownloadActionEnabled)
+        XCTAssertTrue(manager.status.isDownloadInProgress)
+        XCTAssertTrue(manager.status.showsDownloadActivityIndicator)
+        XCTAssertEqual(manager.status.downloadActionTitle, "Retrying Download")
+    }
+
     func testClearsDownloadProgressOnFailure() {
         let manager = ModelManager()
 

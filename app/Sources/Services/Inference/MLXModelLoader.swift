@@ -274,6 +274,18 @@ final class MLXDownloadProgressReporter: @unchecked Sendable {
             return nil
         }
         let minimumCompletedUnitCount = minimumCompletedUnitCountProvider()
+        if minimumCompletedUnitCount > 0 {
+            guard progress.totalUnitCount > 0 else {
+                return nil
+            }
+            let completedBytes = min(max(minimumCompletedUnitCount, 0), progress.totalUnitCount)
+            let fraction = min(max(Double(completedBytes) / Double(progress.totalUnitCount), 0), 1)
+            return (
+                fraction: fraction,
+                completedBytes: completedBytes,
+                totalBytes: progress.totalUnitCount
+            )
+        }
         guard let fraction = MLXDownloadProgress.fraction(
             for: progress,
             minimumCompletedUnitCount: minimumCompletedUnitCount
@@ -410,11 +422,17 @@ actor MLXModelLoader: MLXModelLoading {
             let downloader = MLXHubDownloader(client: client)
             _ = try await withProgressReporting(modelManager: modelManager, modelID: configuration.modelID) {
                 progressHandler in
-                try await downloader.download(
+                try await downloader.downloadResilientSnapshot(
                     id: configuration.modelID,
                     revision: "main",
                     matching: MLXDownloadSelection.modelFilePatterns,
                     useLatest: false,
+                    retryHandler: { _, _, error in
+                        let reason = ModelDownloadLogMessage.errorDescription(for: error)
+                        await MainActor.run {
+                            modelManager.markRetryingDownload(reason: reason)
+                        }
+                    },
                     progressHandler: progressHandler
                 )
             }

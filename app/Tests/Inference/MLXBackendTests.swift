@@ -186,6 +186,33 @@ final class MLXBackendTests: XCTestCase {
         XCTAssertEqual(manager.downloadProgress, 0.5)
     }
 
+    @MainActor
+    func testDownloadProgressReporterPrefersPersistedPartialBytes() async throws {
+        let manager = ModelManager()
+        manager.markDownloading(progress: 0)
+        let reporter = MLXDownloadProgressReporter(
+            modelManager: manager,
+            modelID: "mlx-community/gemma-4-e2b-it-4bit",
+            minimumCompletedUnitCountProvider: {
+                42
+            },
+            pollingIntervalNanoseconds: 10_000_000
+        )
+
+        let progress = Progress(totalUnitCount: 100)
+        progress.completedUnitCount = 75
+        reporter.receive(progress)
+
+        for _ in 0..<20 {
+            if manager.downloadProgress == 0.42 {
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertEqual(manager.downloadProgress, 0.42)
+    }
+
     func testHuggingFaceCacheLayoutUsesHubCacheEnvironment() {
         let url = HuggingFaceCacheLayout.repoCacheDirectory(
             for: "mlx-community/gemma-4-e2b-it-4bit",
@@ -271,8 +298,14 @@ final class MLXBackendTests: XCTestCase {
     func testTimedOutDownloadErrorIsRetryableBeforeMaxAttempts() {
         let error = URLError(.timedOut)
 
-        XCTAssertTrue(MLXDownloadRetryPolicy.shouldRetry(error, attempt: 1, maxAttempts: 3))
-        XCTAssertFalse(MLXDownloadRetryPolicy.shouldRetry(error, attempt: 3, maxAttempts: 3))
+        XCTAssertTrue(MLXDownloadRetryPolicy.shouldRetry(error, attempt: 1, maxAttempts: 120))
+        XCTAssertFalse(MLXDownloadRetryPolicy.shouldRetry(error, attempt: 120, maxAttempts: 120))
+    }
+
+    func testDownloadRetryDelayUsesExponentialBackoffWithCap() {
+        XCTAssertEqual(MLXDownloadRetryPolicy.delayNanoseconds(for: 1), 1_000_000_000)
+        XCTAssertEqual(MLXDownloadRetryPolicy.delayNanoseconds(for: 4), 8_000_000_000)
+        XCTAssertEqual(MLXDownloadRetryPolicy.delayNanoseconds(for: 20), 300_000_000_000)
     }
 
     func testHubDownloaderReturnsCachedSnapshotWithoutNetworkWhenUseLatestIsFalse() async throws {
@@ -312,7 +345,36 @@ final class MLXBackendTests: XCTestCase {
         XCTAssertEqual(client.downloadSnapshotCallCount, 1)
         XCTAssertEqual(client.downloadedRevision, "main")
         XCTAssertEqual(client.downloadedPatterns, ["*.safetensors", "*.json"])
+        XCTAssertEqual(client.downloadedMaxConcurrent, 1)
         XCTAssertEqual(progressFractions, [1])
+    }
+
+    func testHubDownloaderRetriesTransientSnapshotFailureAndReportsRetry() async throws {
+        let downloadedURL = URL(fileURLWithPath: "/tmp/downloaded-model")
+        let client = StubSnapshotClient(
+            downloadedSnapshotURL: downloadedURL,
+            failuresBeforeSuccess: [URLError(.networkConnectionLost)]
+        )
+        let downloader = MLXHubDownloader(
+            snapshotClient: client,
+            sleep: { _ in }
+        )
+        var retryAttempts: [Int] = []
+
+        let url = try await downloader.downloadResilientSnapshot(
+            id: "mlx-community/gemma-4-e2b-it-4bit",
+            revision: "main",
+            matching: ["*.safetensors", "*.json"],
+            useLatest: true,
+            retryHandler: { attempt, _, _ in
+                retryAttempts.append(attempt)
+            },
+            progressHandler: { _ in }
+        )
+
+        XCTAssertEqual(url, downloadedURL)
+        XCTAssertEqual(client.downloadSnapshotCallCount, 2)
+        XCTAssertEqual(retryAttempts, [2])
     }
 
     func testHubDownloaderUseLatestBypassesCachedSnapshot() async throws {
@@ -382,16 +444,20 @@ private struct StubMLXModelLoader: MLXModelLoading {
 private final class StubSnapshotClient: MLXHubSnapshotClient, @unchecked Sendable {
     let cachedSnapshotURL: URL?
     let downloadedSnapshotURL: URL
+    var failuresBeforeSuccess: [Error]
     private(set) var downloadSnapshotCallCount = 0
     private(set) var downloadedRevision: String?
     private(set) var downloadedPatterns: [String]?
+    private(set) var downloadedMaxConcurrent: Int?
 
     init(
         cachedSnapshotURL: URL? = nil,
-        downloadedSnapshotURL: URL = URL(fileURLWithPath: "/tmp/downloaded")
+        downloadedSnapshotURL: URL = URL(fileURLWithPath: "/tmp/downloaded"),
+        failuresBeforeSuccess: [Error] = []
     ) {
         self.cachedSnapshotURL = cachedSnapshotURL
         self.downloadedSnapshotURL = downloadedSnapshotURL
+        self.failuresBeforeSuccess = failuresBeforeSuccess
     }
 
     func cachedSnapshot(
@@ -406,11 +472,17 @@ private final class StubSnapshotClient: MLXHubSnapshotClient, @unchecked Sendabl
         repo: Repo.ID,
         revision: String,
         matching patterns: [String],
+        maxConcurrent: Int,
         progressHandler: @Sendable @escaping (Progress) -> Void
     ) async throws -> URL {
         downloadSnapshotCallCount += 1
         downloadedRevision = revision
         downloadedPatterns = patterns
+        downloadedMaxConcurrent = maxConcurrent
+
+        if !failuresBeforeSuccess.isEmpty {
+            throw failuresBeforeSuccess.removeFirst()
+        }
 
         let progress = Progress(totalUnitCount: 1)
         progress.completedUnitCount = 1

@@ -84,7 +84,7 @@ final class PillViewModel: ObservableObject {
         switch status {
         case .idle, .checking, .downloaded, .ready:
             break
-        case .downloading:
+        case .downloading, .retryingDownload:
             state = .downloading
         case .loading:
             state = .loading
