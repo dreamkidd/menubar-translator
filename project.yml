@@ -34,8 +34,6 @@ targets:
         product: MLXLMTokenizers
     sources:
       - path: app/Sources
-    sources:
-      - path: app/Sources
       - path: app/Resources/IntentPrompts.json
         type: file
         buildPhase: resources

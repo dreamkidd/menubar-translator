@@ -7,6 +7,11 @@
 Goal:
 Ship a usable local translator prototype with menu bar entry, shortcut trigger, clipboard fallback, and floating result display.
 
+Current backend direction:
+- quick translation uses local Core ML machine translation first
+- Apple Translation is an OS-provided local fallback when available
+- MLX remains the local backend for assistant-style intents
+
 ---
 
 ## Week 1
@@ -30,6 +35,8 @@ A demoable MVP shell that can:
 7. Create local inference spike (or temporary real-engine bridge)
 8. Integrate clipboard → translation engine → floating panel end-to-end flow
 
+Status: implemented in the local branch and covered by unit tests.
+
 ---
 
 ## Week 2
@@ -40,11 +47,16 @@ Focus:
 - local inference integration hardening
 - basic settings window
 
+Status: selected text capture, accessibility diagnostics, keyboard-copy fallback, MLX model status, and settings model controls are implemented in the local branch. Remaining work is live model smoke testing and UX hardening from real app use.
+
 ---
 
 ## Week 3+
 
 Possible next steps:
+- real Core ML machine translation smoke test
+- real MLX generation smoke test
+- manual shortcut and selected-text end-to-end verification
 - model lifecycle management
 - recent history
 - language direction presets

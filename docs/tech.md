@@ -44,12 +44,13 @@ Responsible for:
 - clipboard reading
 - input sanitization
 
-### 5. Translation Layer
+### 5. Quick Translation Layer
 Responsible for:
-- `TranslationRequest`
-- `TranslationResult`
-- `TranslationEngine` abstraction
-- caching repeated requests
+- `LocalTranslationRequest`
+- `LocalTranslationResult`
+- local machine translation backend routing
+- Core ML model package loading
+- Apple Translation fallback when available
 
 ### 6. Presentation Layer
 Responsible for:
@@ -57,11 +58,11 @@ Responsible for:
 - copy / close actions
 - non-intrusive display
 
-### 7. Model / Inference Layer
+### 7. Assistant Inference Layer
 Responsible for:
-- local inference spike
+- MLX LLM inference for assistant-style intents
 - model presence / readiness checks
-- future model management
+- Hugging Face download and cache state
 
 ## Suggested directory layout
 
@@ -83,31 +84,46 @@ menubar-translator/
         └── Model/
 ```
 
-## Translation engine abstraction
+## Runtime translation paths
 
-The UI must depend on an abstraction, not on a concrete inference backend.
+Nib now has two local runtime paths:
 
-Suggested interface shape:
+- **Quick translation:** selected text or clipboard text -> `TranslationOrchestrator` -> `CoreMLMTBackend` -> optional Apple Translation fallback -> floating panel.
+- **Assistant intents:** menu bar or Pill intent request -> `IntentEngine` -> intent handler -> MLX backend.
+
+Quick translation intentionally does not fall back to the LLM backend. If the Core ML machine translation package is unavailable, the app either uses Apple's on-device Translation framework when the OS exposes a usable local API, or surfaces a model availability error.
+
+The quick translation backend interface is:
 
 ```swift
-protocol TranslationEngine {
-    func translate(_ request: TranslationRequest) async throws -> TranslationResult
+protocol LocalTranslationBackend: Sendable {
+    var identifier: String { get }
+    func translate(_ request: LocalTranslationRequest) async throws -> LocalTranslationOutput
 }
 ```
 
-## First implementation order
+The assistant inference backend remains abstracted behind:
 
-1. mock translation engine
-2. local inference spike
-3. local engine adapter
+```swift
+protocol InferenceBackend: Sendable {
+    var identifier: String { get }
+    func infer(_ prompt: InferencePrompt) async throws -> InferenceRawResult
+}
+```
 
-## First-week technical goal
+## Current validation boundary
 
-Build a working path for:
+The regular unit test suite covers:
 
-- clipboard text
-- shortcut trigger
-- translation request
-- result floating panel
+- selected-text and clipboard fallback capture
+- quick translation orchestration
+- Core ML model package layout checks
+- tokenizer loading for Marian-style assets
+- model download state and partial download behavior
+- MLX backend routing and model manager state
+- floating panel and Pill state behavior
 
-Selection-based translation is important, but should not block the first usable MVP.
+The live smoke tests are opt-in because they require large local assets:
+
+- `NIB_RUN_REAL_COREML_MT_SMOKE=1` for the real Core ML machine translation package.
+- `NIB_RUN_REAL_MLX_SMOKE=1` for the real MLX LLM backend.

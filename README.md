@@ -78,6 +78,7 @@ First use downloads the selected model from Hugging Face and reuses the local ca
 - [Product](docs/product.md)
 - [Tech](docs/tech.md)
 - [Roadmap](docs/roadmap.md)
+- [Local Translation](docs/local-translation.md)
 
 ## Initial Milestone
 
