@@ -3,10 +3,12 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject private var appModel: AppModel
     @ObservedObject private var modelManager: ModelManager
+    @ObservedObject private var translationModelManager: TranslationModelManager
 
     init(appModel: AppModel) {
         self._appModel = ObservedObject(wrappedValue: appModel)
         self._modelManager = ObservedObject(wrappedValue: appModel.modelManager)
+        self._translationModelManager = ObservedObject(wrappedValue: appModel.translationModelManager)
     }
 
     var body: some View {
@@ -45,7 +47,29 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Model") {
+            Section("Local Translation Model") {
+                LabeledContent("Backend", value: "Core ML")
+                LabeledContent("Model ID", value: "opus-mul-en-big-coreml")
+                LabeledContent("Direction", value: LanguageDirection.chineseToEnglish.displayName)
+                LabeledContent("Status", value: translationModelManager.status.description)
+                Button {
+                    appModel.downloadTranslationModel()
+                } label: {
+                    translationModelDownloadButtonLabel
+                }
+                .disabled(
+                    !translationModelManager.status.isDownloadActionEnabled ||
+                    appModel.isDownloadingTranslationModel
+                )
+                if translationModelManager.status.isDownloadInProgress || appModel.isDownloadingTranslationModel {
+                    translationDownloadProgressView
+                }
+                Text("Quick translation uses this local Core ML package first. The first download is networked; later translation runs from local files.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Assistant Model") {
                 LabeledContent("Backend", value: "MLX")
                 LabeledContent(
                     "Model ID",
@@ -55,21 +79,13 @@ struct SettingsView: View {
                 Button {
                     appModel.downloadModel()
                 } label: {
-                    if appModel.isDownloadingModel {
-                        HStack {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("Downloading Model")
-                        }
-                    } else {
-                        Text("Download Model")
-                    }
+                    modelDownloadButtonLabel
                 }
-                .disabled(appModel.isDownloadingModel)
-                if appModel.isDownloadingModel {
+                .disabled(!modelManager.status.isDownloadActionEnabled || appModel.isDownloadingModel)
+                if modelManager.status.isDownloadInProgress || appModel.isDownloadingModel {
                     downloadProgressView
                 }
-                Text("Nib downloads the configured MLX model from Hugging Face on first use and reuses the local cache for later requests.")
+                Text("Assistant intents use the configured MLX model and reuse the local cache after download.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -84,8 +100,58 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private var modelDownloadButtonLabel: some View {
+        if modelManager.status.showsDownloadActivityIndicator || appModel.isDownloadingModel {
+            HStack {
+                ProgressView()
+                    .controlSize(.small)
+                Text(modelManager.status.downloadActionTitle)
+            }
+        } else if !modelManager.status.isDownloadActionEnabled {
+            HStack {
+                Image(systemName: "checkmark.circle")
+                Text(modelManager.status.downloadActionTitle)
+            }
+        } else {
+            Text(modelManager.status.downloadActionTitle)
+        }
+    }
+
+    @ViewBuilder
+    private var translationModelDownloadButtonLabel: some View {
+        if translationModelManager.status.showsDownloadActivityIndicator || appModel.isDownloadingTranslationModel {
+            HStack {
+                ProgressView()
+                    .controlSize(.small)
+                Text(translationModelManager.status.downloadActionTitle)
+            }
+        } else if !translationModelManager.status.isDownloadActionEnabled {
+            HStack {
+                Image(systemName: "checkmark.circle")
+                Text(translationModelManager.status.downloadActionTitle)
+            }
+        } else {
+            Text(translationModelManager.status.downloadActionTitle)
+        }
+    }
+
+    @ViewBuilder
     private var downloadProgressView: some View {
         if let progress = modelManager.downloadProgress {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: progress)
+                Text("\(Int((progress * 100).rounded()))%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            ProgressView()
+        }
+    }
+
+    @ViewBuilder
+    private var translationDownloadProgressView: some View {
+        if let progress = translationModelManager.downloadProgress {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: progress)
                 Text("\(Int((progress * 100).rounded()))%")

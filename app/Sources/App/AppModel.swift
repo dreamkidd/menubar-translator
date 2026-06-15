@@ -12,11 +12,14 @@ final class AppModel: ObservableObject {
     @Published var quickTemperature: Double = TranslationOptions.quickDefault.temperature
     @Published var quickMaxOutputTokens: Int = TranslationOptions.quickDefault.maxOutputTokens
     @Published private(set) var isDownloadingModel: Bool = false
+    @Published private(set) var isDownloadingTranslationModel: Bool = false
 
     let intentEngine: any IntentEngine
     let clipboardTextSource: ClipboardTextSource
     let modelManager: ModelManager
+    let translationModelManager: TranslationModelManager
     private let modelDownloader: any ModelDownloading
+    private let translationModelDownloader: any TranslationModelDownloading
     private let triggerCoordinator: TranslationTriggerCoordinator
     private let hotkeyManager: HotkeyManager
     private let floatingPanelController = FloatingPanelController()
@@ -25,10 +28,13 @@ final class AppModel: ObservableObject {
         intentEngine: (any IntentEngine)? = nil,
         clipboardTextSource: ClipboardTextSource = ClipboardTextSource(),
         modelManager: ModelManager? = nil,
-        modelDownloader: (any ModelDownloading)? = nil
+        modelDownloader: (any ModelDownloading)? = nil,
+        translationModelManager: TranslationModelManager? = nil,
+        translationModelDownloader: (any TranslationModelDownloading)? = nil
     ) {
         let hotkeyManager = HotkeyManager()
         let resolvedModelManager = modelManager ?? ModelManager()
+        let resolvedTranslationModelManager = translationModelManager ?? TranslationModelManager()
         let sharedModelLoader = MLXModelLoader()
         let resolvedIntentEngine: any IntentEngine
         if let intentEngine {
@@ -58,14 +64,25 @@ final class AppModel: ObservableObject {
         self.intentEngine = resolvedIntentEngine
         self.clipboardTextSource = clipboardTextSource
         self.modelManager = resolvedModelManager
+        self.translationModelManager = resolvedTranslationModelManager
         let resolvedModelDownloader = modelDownloader ?? BackendFactory.makeDefaultModelDownloader(
             modelManager: resolvedModelManager,
             loader: sharedModelLoader
         )
         self.modelDownloader = resolvedModelDownloader
+        let resolvedTranslationModelDownloader = translationModelDownloader ?? CoreMLTranslationModelDownloader(
+            manager: resolvedTranslationModelManager
+        )
+        self.translationModelDownloader = resolvedTranslationModelDownloader
+        let localTranslationBackend = CoreMLMTBackend(specs: CoreMLMTBackend.defaultSpecs())
+        let translationOrchestrator = TranslationOrchestrator(
+            primaryBackend: localTranslationBackend,
+            fallbackBackend: AppleTranslationBackend.makeSystemIfAvailable()
+        )
         self.triggerCoordinator = TranslationTriggerCoordinator(
             clipboardTextSource: clipboardTextSource,
-            intentEngine: resolvedIntentEngine
+            intentEngine: resolvedIntentEngine,
+            translationOrchestrator: translationOrchestrator
         )
         self.hotkeyManager = hotkeyManager
 
@@ -93,6 +110,9 @@ final class AppModel: ObservableObject {
 
         Task {
             await resolvedModelDownloader.refreshAvailability()
+        }
+        Task {
+            await resolvedTranslationModelDownloader.refreshAvailability()
         }
     }
 
@@ -161,7 +181,11 @@ final class AppModel: ObservableObject {
     }
 
     func translateClipboard() {
-        handleClipboardTranslation(showFloatingPanelOnSuccess: true, showFloatingPanelOnFailure: false)
+        handleClipboardTranslation(
+            showFloatingPanelOnSuccess: true,
+            showFloatingPanelOnFailure: false,
+            preferSelection: false
+        )
     }
 
     func copyLatestTranslation() {
@@ -200,11 +224,42 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func handleGlobalShortcutTrigger() {
-        handleClipboardTranslation(showFloatingPanelOnSuccess: true, showFloatingPanelOnFailure: true)
+    @discardableResult
+    func downloadTranslationModel() -> Task<Void, Never> {
+        guard !isDownloadingTranslationModel else {
+            return Task {}
+        }
+
+        isDownloadingTranslationModel = true
+        lastErrorMessage = nil
+
+        let downloader = translationModelDownloader
+        return Task {
+            defer {
+                isDownloadingTranslationModel = false
+            }
+
+            do {
+                try await downloader.downloadModel()
+            } catch {
+                lastErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
     }
 
-    private func handleClipboardTranslation(showFloatingPanelOnSuccess: Bool, showFloatingPanelOnFailure: Bool) {
+    private func handleGlobalShortcutTrigger() {
+        handleClipboardTranslation(
+            showFloatingPanelOnSuccess: true,
+            showFloatingPanelOnFailure: true,
+            preferSelection: true
+        )
+    }
+
+    private func handleClipboardTranslation(
+        showFloatingPanelOnSuccess: Bool,
+        showFloatingPanelOnFailure: Bool,
+        preferSelection: Bool
+    ) {
         isTranslating = true
         lastErrorMessage = nil
 
@@ -212,10 +267,18 @@ final class AppModel: ObservableObject {
             defer { isTranslating = false }
 
             do {
-                let result = try await triggerCoordinator.translateFromClipboard(
-                    direction: currentDirection,
-                    mode: currentMode
-                )
+                let result: IntentResult
+                if preferSelection {
+                    result = try await triggerCoordinator.translateFromPreferredSource(
+                        direction: currentDirection,
+                        mode: currentMode
+                    )
+                } else {
+                    result = try await triggerCoordinator.translateFromClipboard(
+                        direction: currentDirection,
+                        mode: currentMode
+                    )
+                }
                 latestResult = result
 
                 if showFloatingPanelOnSuccess {
@@ -228,7 +291,7 @@ final class AppModel: ObservableObject {
                 if showFloatingPanelOnFailure {
                     floatingPanelController.showMessage(
                         title: "Translation Unavailable",
-                        body: "No usable text was found. Copy some text first or use the menu bar input.\n\nDetails: \(message)"
+                        body: "No usable selected or copied text was found, or the local translation model is unavailable.\n\nDetails: \(message)"
                     )
                 }
             }

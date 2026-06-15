@@ -26,3 +26,13 @@ final class PillStateTests: XCTestCase {
         XCTAssertTrue(PillState.error("x").isTerminal)
     }
 }
+
+@MainActor
+final class FloatingPanelWindowTests: XCTestCase {
+    func testFloatingResultPanelCanBecomeKeyForSwiftUIControls() {
+        let panel = FloatingResultPanelWindow(contentSize: CGSize(width: 420, height: 260))
+
+        XCTAssertTrue(panel.canBecomeKey)
+        XCTAssertFalse(panel.canBecomeMain)
+    }
+}
